@@ -1,4 +1,8 @@
-
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
 int main(void) {
     const char *ext = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
