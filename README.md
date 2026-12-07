@@ -13,6 +13,17 @@ Choose the session in `nixos/configuration.nix` with `tarkin.desktop`:
 
 The Niri and Hyprland sessions use the Mali GPU when the libmali setup is ready. KWin and Plasma try the Mali path and fall back to software rendering if it cannot start. GPU support is aimed at the compositor; it does not enable hardware acceleration in every application.
 
+## Prebuilt root filesystems (GitHub Releases)
+
+Each release publishes the root filesystem for several variants (`plasma`, `niri`, `none` x `fr`, `us`), so you do not have to build anything. Download all the `.part-*` files of one variant and its `.sha256`, put them in the same folder, then rebuild the archive:
+
+```sh
+cat nixos-cm1406-plasma-fr-rootfs.tar.gz.part-* > nixos-cm1406-plasma-fr-rootfs.tar.gz
+sudo bash install/install-nixos.sh --rootfs nixos-cm1406-plasma-fr-rootfs.tar.gz /dev/sdX
+```
+
+The installed system keeps its variant: `nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406` uses the same desktop and keymap. Releases are built by `.github/workflows/build-rootfs.yml` when a `v*` tag is pushed. To build one variant yourself: `bash scripts/build-nixos-rootfs.sh --desktop plasma --keymap fr`.
+
 ## Build
 
 Build the root filesystem on the device or in an AArch64 Crostini container with Nix and flakes enabled:

@@ -1,0 +1,83 @@
+name: Build rootfs
+
+# Pushing a tag like v2026.12.07 builds every variant on an ARM runner and publishes them
+# as a GitHub Release. "Run workflow" (manual) only builds and keeps the files as artifacts.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: rootfs ${{ matrix.desktop }}-${{ matrix.keymap }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { desktop: plasma, keymap: fr }
+          - { desktop: plasma, keymap: us }
+          - { desktop: niri,   keymap: fr }
+          - { desktop: niri,   keymap: us }
+          - { desktop: none,   keymap: fr }
+          - { desktop: none,   keymap: us }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install Nix
+        run: |
+          curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --yes
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      - name: Build rootfs
+        run: |
+          bash scripts/build-nixos-rootfs.sh \
+            --desktop "${{ matrix.desktop }}" --keymap "${{ matrix.keymap }}" \
+            "$RUNNER_TEMP/nixos-cm1406-${{ matrix.desktop }}-${{ matrix.keymap }}-rootfs.tar.gz"
+
+      - name: Split for release
+        run: |
+          bash scripts/split-for-release.sh \
+            "$RUNNER_TEMP/nixos-cm1406-${{ matrix.desktop }}-${{ matrix.keymap }}-rootfs.tar.gz" \
+            "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-${{ matrix.desktop }}-${{ matrix.keymap }}
+          path: ${{ runner.temp }}/out/*
+          retention-days: 7
+          compression-level: 0
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rootfs-*
+          path: out
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh out
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Prebuilt root filesystems for the ASUS Chromebook CM1406. Download all .part-* files of one variant plus its .sha256, then: cat NAME.tar.gz.part-* > NAME.tar.gz and use install/install-nixos.sh --rootfs NAME.tar.gz"
