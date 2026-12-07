@@ -1,0 +1,15 @@
+#!/bin/bash
+set -u
+FLAKE_DIR=/etc/nixos-cm1406
+[[ $# == 0 ]] || { echo 'Usage: sudo tarkin-update (no options)' >&2; exit 2; }
+[[ $EUID == 0 ]] || { echo 'Run: sudo tarkin-update' >&2; exit 1; }
+cp -f "$FLAKE_DIR/flake.lock" "$FLAKE_DIR/flake.lock.bak" 2>/dev/null || true
+echo "== Updating nixpkgs (flake.lock; previous one kept as flake.lock.bak)"
+nix flake update --flake "$FLAKE_DIR" || { echo "Update failed (Wi-Fi?). Nothing changed." >&2; exit 1; }
+echo "== Building and testing the new system"
+if ! nixos-rebuild test --flake "$FLAKE_DIR#cm1406"; then
+  echo "The new system does not build. Restoring the old flake.lock." >&2
+  mv -f "$FLAKE_DIR/flake.lock.bak" "$FLAKE_DIR/flake.lock" 2>/dev/null || true
+  exit 1
+fi
+nixos-rebuild switch --flake "$FLAKE_DIR#cm1406" && echo "System updated. Reboot when convenient."

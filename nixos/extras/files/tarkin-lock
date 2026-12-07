@@ -1,0 +1,2 @@
+#!/bin/bash
+exec loginctl lock-session "${XDG_SESSION_ID:-}"

@@ -1,0 +1,109 @@
+#!/bin/bash
+set -u
+VK="@VK@"
+ICD="$VK/mali_icd.json"
+LAYER="$VK/layer"
+HEAP="${TARKIN_DMA_HEAP:-/dev/dma_heap/system}"
+
+usage() {
+cat <<'USAGE_EOF'
+Usage: gpuapp <program> [arguments]    run a Wayland program on the Mali-G57 GPU (Mesa Zink)
+       gpuapp --check                  one line: apps on the GPU: yes/no (reason)
+       gpuapp --measure                compare CPU and GPU rendering (glmark2-es2-wayland, about 1 min)
+       gpuapp --help
+
+Example: gpuapp firefox   (close the normal Firefox first, or the new window joins it on the CPU)
+Limits: X11 programs fail; Chromium/Electron and Qt Quick fall back to the CPU or crash;
+video decoding stays on the CPU.
+USAGE_EOF
+}
+
+GPU_ENV=(env -u LIBGL_ALWAYS_SOFTWARE -u GALLIUM_DRIVER -u GBM_ALWAYS_SOFTWARE
+  VK_DRIVER_FILES="$ICD" VK_ADD_IMPLICIT_LAYER_PATH="$LAYER"
+  MESA_LOADER_DRIVER_OVERRIDE=zink "SDL_VIDEODRIVER=wayland,x11"
+  "LD_LIBRARY_PATH=@DEPS@${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+
+missing_reason() {
+  local lib
+  [[ -r "$ICD" ]] || { echo "$ICD is missing; set tarkin.gpu.gpuapp.enable = true and rebuild"; return 0; }
+  lib="$(sed -n 's/.*"library_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ICD")"
+  [[ -n "$lib" && -e "$lib" ]] || { echo "libmali is missing (${lib:-no library_path in $ICD}); see: tarkin-gpu-check"; return 0; }
+  [[ -r "$LAYER/libVkLayer_window_system_integration.so" && -r "$LAYER/VkLayer_window_system_integration.json" ]] ||
+    { echo "the Vulkan Wayland layer is missing in $LAYER; set tarkin.gpu.gpuapp.enable = true and rebuild"; return 0; }
+  [[ -r "$HEAP" && -w "$HEAP" ]] ||
+    { echo "$HEAP is not readable and writable by $(id -un) (expected group video, mode 0660); reboot (udev rule from tarkin.gpu.gpuapp.enable)"; return 0; }
+  return 1
+}
+
+find_wayland() {
+  local s
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  [[ -n "${WAYLAND_DISPLAY:-}" ]] && return 0
+  for s in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+    if [[ -S "$s" ]]; then export WAYLAND_DISPLAY="${s##*/}"; return 0; fi
+  done
+  return 1
+}
+
+renderer_of() {
+  timeout 20 "$@" eglinfo -B -p wayland 2>&1 | grep -i -m1 'renderer' | sed 's/^[^:]*:[[:space:]]*//'
+}
+
+check() {
+  local why r err
+  if why="$(missing_reason)"; then echo "apps on the GPU: no ($why)"; return 1; fi
+  find_wayland || { echo "apps on the GPU: no (no Wayland session found; run this in a terminal of the Hyprland desktop)"; return 1; }
+  command -v eglinfo >/dev/null 2>&1 || { echo "apps on the GPU: no (eglinfo is missing)"; return 1; }
+  r="$(renderer_of "${GPU_ENV[@]}")"
+  case "$r" in
+    *zink*Mali*) echo "apps on the GPU: yes ($r)"; return 0 ;;
+    "") err="$(timeout 20 "${GPU_ENV[@]}" eglinfo -B -p wayland 2>&1 | grep -m1 -E 'ZINK|rror' || true)"
+        echo "apps on the GPU: no (eglinfo shows no renderer${err:+: $err})"; return 1 ;;
+    *)  err="$(timeout 20 "${GPU_ENV[@]}" eglinfo -B -p wayland 2>&1 | grep -m1 'ZINK' || true)"
+        echo "apps on the GPU: no (renderer is $r${err:+; $err})"; return 1 ;;
+  esac
+}
+
+score_of() {
+  timeout 90 "$@" glmark2-es2-wayland -s 800x600 -b build:duration=5.0 -b texture:duration=5.0 -b shading:duration=5.0 2>&1 |
+    sed -n 's/.*glmark2 Score:[[:space:]]*\([0-9]\+\).*/\1/p' | tail -n 1
+}
+
+measure() {
+  local why before_r after_r before after
+  if why="$(missing_reason)"; then echo "gpuapp: cannot measure: $why" >&2; return 1; fi
+  find_wayland || { echo "gpuapp: cannot measure: no Wayland session found; run this in a terminal of the Hyprland desktop" >&2; return 1; }
+  if command -v eglinfo >/dev/null 2>&1; then
+    before_r="$(renderer_of env)"; after_r="$(renderer_of "${GPU_ENV[@]}")"
+  else
+    before_r="unknown (eglinfo is missing)"; after_r="$before_r"
+  fi
+  echo "without gpuapp: ${before_r:-no renderer}"
+  echo "with gpuapp   : ${after_r:-no renderer}"
+  if ! command -v glmark2-es2-wayland >/dev/null 2>&1; then
+    echo "No speed measured: glmark2-es2-wayland is not installed (add pkgs.glmark2 to environment.systemPackages). Only the renderer names above were compared."
+    return 2
+  fi
+  echo "Running glmark2-es2-wayland twice (3 scenes of 5 s, 800x600, at most 90 s each); do not touch the windows..."
+  before="$(score_of env)"; after="$(score_of "${GPU_ENV[@]}")"
+  echo "glmark2 score without gpuapp: ${before:-none (failed or timed out)}"
+  echo "glmark2 score with gpuapp   : ${after:-none (failed or timed out)}"
+  [[ -n "$before" && -n "$after" ]] || return 1
+  if (( before > 0 )); then
+    echo "ratio: x$(( after / before )).$(( (after * 10 / before) % 10 )) (higher is better)"
+  fi
+}
+
+case "${1:-}" in
+  ""|-h|--help) usage; [[ -n "${1:-}" ]] || exit 2; exit 0 ;;
+  --check) check; exit $? ;;
+  --measure|--mesure) measure; exit $? ;;
+  --) shift; [[ $# -gt 0 ]] || { usage >&2; exit 2; } ;;
+  -*) echo "gpuapp: unknown option: $1 (use --help)" >&2; exit 2 ;;
+esac
+
+if why="$(missing_reason)"; then
+  echo "gpuapp: warning: $why. \"$1\" will probably render on the CPU." >&2
+fi
+command -v -- "$1" >/dev/null 2>&1 || { echo "gpuapp: $1: command not found" >&2; exit 127; }
+exec "${GPU_ENV[@]}" "$@"

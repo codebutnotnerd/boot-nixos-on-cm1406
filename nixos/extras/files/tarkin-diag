@@ -1,0 +1,89 @@
+#!/bin/bash
+set -u
+[[ $EUID -eq 0 ]] || { echo "Run it with sudo: sudo tarkin-diag" >&2; exit 1; }
+user="${SUDO_USER:-alarm}"
+home="$(getent passwd "$user" | cut -d: -f6)"
+home="${home:-/home/alarm}"
+uid="$(id -u "$user" 2>/dev/null || echo 1000)"
+out="${1:-$home/tarkin-diag-$(date +%Y%m%d-%H%M%S).txt}"
+section() { printf '\n==== %s ====\n' "$1"; }
+sh_() { printf '$ %s\n' "$1"; bash -c "$1" 2>&1 | head -n "${LINES_MAX:-80}"; }
+as_user="runuser -u $user -- env HOME=$home XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus"
+{
+  echo "tarkin-diag (NixOS) $(date -u +%FT%TZ)"
+  section "system"
+  sh_ 'uname -a'
+  sh_ 'cat /proc/cmdline'
+  sh_ 'readlink /run/current-system; readlink /nix/var/nix/profiles/system'
+  sh_ 'tr "\0" " " < /proc/device-tree/compatible; echo'
+  sh_ 'systemctl is-system-running'
+  sh_ 'systemctl --failed --no-legend'
+  sh_ 'free -m; df -h /'
+  sh_ 'sysctl kernel.hung_task_panic kernel.panic vm.dirty_bytes vm.dirty_background_bytes'
+  sh_ 'ls /sys/fs/pstore'
+
+  section "boot check"
+  sh_ 'systemctl status tarkin-bootcheck --no-pager -n 6; cat /run/tarkin/boot-warnings 2>/dev/null'
+  sh_ 'ls -l /var/lib/tarkin/ 2>&1'
+
+  section "display session (KDE Plasma)"
+  sh_ 'systemctl get-default; systemctl status display-manager --no-pager -n 12'
+  LINES_MAX=60 sh_ 'journalctl -b -u display-manager --no-pager | tail -60'
+  sh_ 'loginctl list-sessions --no-legend'
+  sh_ "ls -l '$home'/tarkin-kde.log* 2>&1; tail -n 40 '$home/tarkin-kde.log' 2>&1"
+  sh_ 'cat /run/user/'"$uid"'/tarkin-kde-render 2>&1'
+  sh_ 'tarkin-smooth status 2>&1'
+
+  section "gpu and drm"
+  sh_ 'ls -l /dev/dri'
+  sh_ 'for c in /sys/class/drm/card*; do echo "$c -> $(readlink -f $c/device/driver 2>/dev/null)"; done'
+  sh_ 'lsmod | grep -i -E "mali|panfrost|drm|kbase|mediatek"'
+  sh_ 'ls -l /dev/mali* 2>&1'
+  sh_ 'tarkin-gpu-check 2>&1'
+  sh_ 'cat /var/lib/tarkin/gpu/ready /var/lib/tarkin/gpu/failed 2>&1'
+  sh_ 'systemctl status tarkin-mali-setup --no-pager -n 15'
+
+  section "touchpad and input"
+  sh_ 'systemctl status tarkin-touchpad --no-pager -n 10'
+  sh_ 'tarkin-touchpad'
+  sh_ 'grep -E "Name=|Handlers=" /proc/bus/input/devices'
+
+  section "wifi"
+  sh_ 'ip -br addr'
+  sh_ 'iw dev'
+  sh_ 'wpa_cli -i wlan0 status'
+  sh_ 'resolvectl status wlan0'
+  sh_ 'getent ahosts nixos.org | head -2'
+  sh_ 'dmesg | grep -i -E "mt7925|mt79|firmware" | tail -15'
+
+  section "bluetooth"
+  sh_ 'systemctl is-active bluetooth'
+  sh_ 'rfkill list'
+  sh_ 'bluetoothctl show'
+  sh_ 'dmesg | grep -i -E "bluetooth|btusb|hci" | tail -15'
+
+  section "audio"
+  sh_ 'cat /proc/asound/cards; ls -l /proc/asound/by-id 2>/dev/null'
+  sh_ 'cat /etc/tarkin/audio.conf 2>/dev/null | grep -v "^#"'
+  sh_ "$as_user systemctl --user is-active pipewire wireplumber pipewire-pulse tarkin-audio"
+  sh_ "$as_user pactl info | head -12"
+  LINES_MAX=150 sh_ "$as_user tarkin-audio-test --status"
+  sh_ "journalctl _SYSTEMD_USER_UNIT=tarkin-audio.service -b --no-pager | tail -n 25"
+  sh_ 'dmesg | grep -i -E "snd|sound|asoc|rt5650|rt5645|mt8189" | tail -n 25'
+
+  section "battery and brightness"
+  sh_ 'for b in /sys/class/power_supply/*; do echo "$b: $(cat $b/type 2>/dev/null) $(cat $b/status 2>/dev/null) $(cat $b/capacity 2>/dev/null)"; done'
+  sh_ 'ls /sys/class/backlight/ /sys/class/leds/ 2>&1'
+  sh_ 'for b in /sys/class/backlight/*; do echo "$b: $(cat $b/brightness) / $(cat $b/max_brightness)"; done'
+
+  section "journal warnings (this boot)"
+  LINES_MAX=60 sh_ 'journalctl -b -p warning --no-pager | tail -60'
+  section "dmesg tail"
+  LINES_MAX=60 sh_ 'dmesg | tail -60'
+} 2>&1 | sed -E \
+  -e 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g' \
+  -e 's/(psk|password|pass|key)=[^ ]*/\1=<redacted>/Ig' \
+  -e 's/(SSID|ssid)[: =]+.*/\1 <redacted>/' > "$out"
+chown "$user:$user" "$out" 2>/dev/null || true
+echo "Report written to: $out"
+echo "Wi-Fi names, passwords and MAC addresses are masked, but read it before posting it publicly."

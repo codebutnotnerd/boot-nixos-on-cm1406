@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+MALI="@MALI@"
+DEPS="@DEPS@"
+SHIM="@SHIM@"
+unset WLR_RENDERER WLR_NO_HARDWARE_CURSORS LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_LOADER_DRIVER_OVERRIDE WLR_RENDERER_ALLOW_SOFTWARE
+card="${TARKIN_GPU_CARD:-}"
+if [ -z "$card" ]; then
+  for c in /sys/class/drm/card[0-9]; do
+    if [ -e "$c" ]; then
+      case "$(readlink -f "$c/device/driver" 2>/dev/null)" in
+        *mediatek*) card="/dev/dri/$(basename "$c")"; break ;;
+      esac
+    fi
+  done
+fi
+card="${card:-/dev/dri/card0}"
+render="/dev/dri/renderD128"
+for r in "/sys/class/drm/$(basename "$card")/device/drm"/renderD*; do
+  if [ -e "$r" ]; then
+    render="/dev/dri/$(basename "$r")"
+    break
+  fi
+done
+export LD_LIBRARY_PATH="$MALI:$DEPS"
+export LD_PRELOAD="$SHIM"
+export HYPRLAND_EGL_NO_MODIFIERS=1 AQ_NO_MODIFIERS=1 GBM_ALWAYS_SOFTWARE=1
+export QUIGON_DRM_PRIMARY="$card" QUIGON_DRM_RENDER="$render" QUIGON_EGL_SHIM_EXE=Hyprland
+export XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=Hyprland XDG_CURRENT_DESKTOP=Hyprland
+start="${TARKIN_START_HYPRLAND:-@HYPRLAND@/bin/start-hyprland}"
+[ -x "$start" ] || start="@HYPRLAND@/bin/Hyprland"
+exec "$start" "$@"

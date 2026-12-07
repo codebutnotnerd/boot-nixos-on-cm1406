@@ -1,0 +1,144 @@
+#!@bash@/bin/bash
+set -u
+export PATH=@TOOLS@
+
+STATE=@STATE@
+SRC="${TARKIN_MALI_SOURCE:-@SRC@}"
+OUT="$STATE/mali"
+KEY_TOOLS="@KEY@"
+PATCHER=@PATCHER@
+PROBES=@PROBES@
+SHIM=@SHIM@
+DEPDIRS="@DEPDIRS@"
+
+force=0
+case "${1:-}" in
+  --force) force=1 ;;
+  "") ;;
+  *) echo "usage: tarkin-mali-setup [--force]" >&2; exit 2 ;;
+esac
+rc_fail=0
+[ -t 1 ] && rc_fail=1
+
+log() { echo "tarkin-mali-setup: $*"; }
+work=""
+cleanup() { [ -z "$work" ] || rm -rf -- "$work"; }
+trap cleanup EXIT
+fail() {
+  log "FAILED: $*"
+  rm -f "$STATE/ready"
+  printf '%s\n' "$*" > "$STATE/failed"
+  [ -z "${key:-}" ] || printf '%s\n' "$key" > "$STATE/stamp"
+  exit "$rc_fail"
+}
+
+mkdir -p "$STATE" || exit 1
+
+if [ ! -s "$SRC" ]; then
+  rm -f "$STATE/ready" "$STATE/stamp"
+  printf '%s\n' "No libmali at $SRC. The installer copies it from ChromeOS (install/install-nixos.sh, or --mali-source FILE); the desktop runs on the CPU until then." > "$STATE/failed"
+  log "no libmali at $SRC; nothing to prepare (software rendering)."
+  exit 0
+fi
+
+header="$(LC_ALL=C readelf -h -- "$SRC" 2>&1)" || { key=""; fail "$SRC is not a readable ELF file."; }
+if ! grep -q 'Class:.*ELF64' <<<"$header" || ! grep -q 'Machine:.*AArch64' <<<"$header" || ! grep -q 'Type:.*DYN' <<<"$header"; then
+  key=""; fail "$SRC is not an ELF64 AArch64 shared object."
+fi
+LC_ALL=C readelf -d -- "$SRC" 2>/dev/null | grep -q '(STRTAB)' || { key=""; fail "$SRC has no ELF dynamic string table."; }
+
+sum="$(sha256sum -- "$SRC" | cut -d ' ' -f 1)"
+key="$sum $KEY_TOOLS"
+if [ "$force" = 0 ] && [ -f "$STATE/stamp" ] && [ "$(cat "$STATE/stamp")" = "$key" ]; then
+  if [ -e "$STATE/ready" ]; then log "already prepared (sha256 ${sum:0:12})."; exit 0; fi
+  if [ -e "$STATE/failed" ]; then
+    log "an earlier attempt with this libmali failed: $(cat "$STATE/failed")"
+    log "run 'sudo tarkin-mali-setup --force' to try again."
+    exit 0
+  fi
+fi
+rm -f "$STATE/ready" "$STATE/failed"
+log "libmali sha256 ${sum:0:12}, $(stat -Lc %s -- "$SRC") bytes"
+
+work="$(mktemp -d "$STATE/.work.XXXXXX")" || fail "cannot create a work directory in $STATE"
+mkdir "$work/lib" "$work/deps"
+lib="$work/lib/libmali.so.0"
+
+has_relr_abi() { LC_ALL=C readelf -V -- "$1" 2>/dev/null | grep -q GLIBC_ABI_DT_RELR; }
+has_relr()     { LC_ALL=C readelf -d -- "$1" 2>/dev/null | grep -q '(RELR)'; }
+
+if has_relr_abi "$SRC"; then
+  log "libmali already carries GLIBC_ABI_DT_RELR; using it as is."
+  cp -L -- "$SRC" "$lib" || fail "cannot copy libmali"
+elif has_relr "$SRC"; then
+  log "adding the GLIBC_ABI_DT_RELR version dependency with LIEF..."
+  @PYTHON@ "$PATCHER" "$SRC" "$lib" || fail "The RELR patch (LIEF) failed."
+  has_relr_abi "$lib" || fail "The patched libmali still misses GLIBC_ABI_DT_RELR."
+else
+  log "libmali has no DT_RELR section: no patch needed."
+  cp -L -- "$SRC" "$lib" || fail "cannot copy libmali"
+fi
+chmod 755 "$lib"
+for alias in libEGL.so.1 libGLESv1_CM.so.1 libGLESv2.so.2 libmali.so; do
+  ln -s libmali.so.0 "$work/lib/$alias"
+done
+
+missing=""
+for n in $(LC_ALL=C readelf -d -- "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+  case "$n" in
+    libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|libutil.so.1|ld-linux-*) continue ;;
+  esac
+  found=""
+  for d in $DEPDIRS; do
+    if [ -e "$d/$n" ]; then found="$d/$n"; break; fi
+  done
+  if [ -n "$found" ]; then
+    ln -s "$(readlink -f -- "$found")" "$work/deps/$n"
+  else
+    missing="$missing $n"
+  fi
+done
+if [ -n "$missing" ]; then
+  fail "libmali needs libraries that this system does not provide:$missing. Add the packages with tarkin.gpu.extraLibraries."
+fi
+log "libraries linked into deps/: $(ls "$work/deps" | tr '\n' ' ')"
+
+export LD_LIBRARY_PATH="$work/lib:$work/deps"
+probe_note="not run"
+wait_gpu_nodes() {
+  local n=0
+  until { [ -e /dev/mali0 ] && [ -e /dev/dri/card0 ]; } || [ "$n" -ge 20 ]; do
+    sleep 1
+    n=$((n + 1))
+  done
+  [ -e /dev/mali0 ] && [ -e /dev/dri/card0 ]
+}
+if [ "${TARKIN_SKIP_GPU_TEST:-0}" = 1 ]; then
+  log "GPU probes skipped (TARKIN_SKIP_GPU_TEST=1)."
+elif ! wait_gpu_nodes; then
+  log "no /dev/mali0 or /dev/dri/card0 after 20 s: the probes cannot run now (this kernel has no Mali KBase driver?)."
+  probe_note="not run (no GPU device nodes)"
+else
+  log "GPU probe: EGL + GLES through libmali, DMA-BUF render into a DRM dumb buffer (10 frames)..."
+  if ! timeout --kill-after=5s 45s "$PROBES/bin/mali-probe" 10 > "$STATE/probe.log" 2>&1; then
+    tail -n 8 "$STATE/probe.log"
+    fail "The Mali GPU probe failed or timed out (full output: $STATE/probe.log). Check: dmesg | grep -i mali, and tarkin-gpu-check."
+  fi
+  log "Shim probe: the EGL device/platform extensions Hyprland and Aquamarine need..."
+  if ! LD_PRELOAD="$SHIM" timeout --kill-after=5s 45s "$PROBES/bin/shim-probe" >> "$STATE/probe.log" 2>&1; then
+    tail -n 8 "$STATE/probe.log"
+    fail "The EGL shim probe failed or timed out (full output: $STATE/probe.log)."
+  fi
+  probe_note="passed: $(sed -n 's/^GL_RENDERER=//p' "$STATE/probe.log" | head -n 1)"
+fi
+unset LD_LIBRARY_PATH
+
+mkdir -p "$OUT" || fail "cannot create $OUT"
+rm -rf -- "$OUT/lib" "$OUT/deps"
+mv -- "$work/lib" "$OUT/lib" && mv -- "$work/deps" "$OUT/deps" || fail "cannot move the prepared driver into $OUT"
+chmod 755 "$STATE" "$OUT" "$OUT/lib" "$OUT/deps"
+printf '%s\n' "$key" > "$STATE/stamp"
+printf 'libmali sha256 %s; probes %s\n' "$sum" "$probe_note" > "$STATE/ready"
+chmod 644 "$STATE/ready" "$STATE/stamp"
+log "ready: $(cat "$STATE/ready")"
+exit 0

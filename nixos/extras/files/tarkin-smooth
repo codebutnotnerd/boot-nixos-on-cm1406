@@ -1,0 +1,78 @@
+#!/bin/bash
+set -u
+SYS="${TARKIN_SYSFS:-/sys}"
+UNIT=tarkin-smooth.service
+HELPER="${TARKIN_SMOOTH_HELPER:-@HELPER@}"
+
+usage() {
+  cat <<'USAGE_EOF'
+Usage: sudo tarkin-smooth on|off
+       tarkin-smooth status
+
+Smooth mode uses the Mali performance governor and keeps the GPU at 526 MHz or more.
+It also keeps the desktop on fast CPU cores. This uses more power and may increase heat.
+"on" applies it now; "off" restores the saved governor and GPU/CPU settings.
+It is on at every boot unless tarkin.extras.smooth = false in configuration.nix.
+USAGE_EOF
+}
+
+need_root() {
+  [[ $EUID -eq 0 ]] || { echo "Run it with sudo: sudo tarkin-smooth $1" >&2; exit 1; }
+}
+
+show_status() {
+  local d enabled active state min max cur gov
+  enabled="$(systemctl is-enabled "$UNIT" 2>/dev/null)"
+  active="$(systemctl is-active "$UNIT" 2>/dev/null)"
+  state=off
+  if [[ "$enabled" == enabled && "$active" == active ]]; then
+    state=on
+  elif [[ "$enabled" == enabled ]]; then
+    state="on at boot, but the service is ${active:-unknown} now (see: sudo journalctl -u $UNIT -b -n 40 --no-pager)"
+  elif [[ "$active" == active ]]; then
+    state="on until the next boot (service not enabled)"
+  fi
+  echo "smooth mode: $state (service ${enabled:-unknown}, ${active:-unknown})"
+  for d in "$SYS/class/devfreq/13000000.gpu" "$SYS"/class/devfreq/*gpu* "$SYS"/class/devfreq/*mali*; do
+    [[ -f "$d/min_freq" ]] || continue
+    min="$(cat "$d/min_freq" 2>/dev/null || echo ?)"
+    max="$(cat "$d/max_freq" 2>/dev/null || echo ?)"
+    cur="$(cat "$d/cur_freq" 2>/dev/null || echo ?)"
+    gov="$(cat "$d/governor" 2>/dev/null || echo unknown)"
+    echo "GPU ${d##*/}: governor $gov, min $min Hz, now $cur Hz, max $max Hz"
+    if [[ "$state" == on && "$max" =~ ^[0-9]+$ ]] && (( max < 526000000 )); then
+      echo "GPU maximum is below 526 MHz now (temperature limit): the floor comes back when it cools down."
+    elif [[ "$state" == on && "$min" =~ ^[0-9]+$ ]] && (( min < 526000000 )); then
+      echo "GPU minimum is below 526 MHz: the service sets it again within 15 s."
+    fi
+    break
+  done
+  if command -v uclampset >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1; then
+    local pid name
+    for name in kwin_wayland plasmashell Hyprland niri; do
+      for pid in $(pgrep -x "$name"); do
+        echo "$name $pid: $(uclampset -p "$pid" 2>/dev/null | tr '\n' ' ')"
+      done
+    done
+  fi
+}
+
+case "${1:-}" in
+  on)
+    need_root on
+    [[ -x "$HELPER" ]] || { echo "tarkin-smooth: $HELPER is missing." >&2; exit 1; }
+    systemctl restart "$UNIT" || { echo "tarkin-smooth: $UNIT does not start; see: journalctl -u $UNIT -b" >&2; exit 1; }
+    echo "Smooth mode is on. Undo: sudo tarkin-smooth off"
+    show_status
+    ;;
+  off)
+    need_root off
+    systemctl stop "$UNIT" >/dev/null 2>&1 || true
+    if [[ -x "$HELPER" ]]; then "$HELPER" stop; fi
+    echo "Smooth mode is off until the next boot; the factory GPU and CPU settings are back."
+    show_status
+    ;;
+  status) show_status ;;
+  -h|--help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

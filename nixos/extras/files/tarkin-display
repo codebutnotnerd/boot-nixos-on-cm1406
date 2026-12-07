@@ -1,0 +1,24 @@
+#!/bin/bash
+set -u
+SYS=/nix/var/nix/profiles/system
+die() { echo "tarkin-display: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "Run with sudo: sudo tarkin-display plasma|terminal|status"
+case "${1:-status}" in
+  status)
+    echo "default.target : $(systemctl get-default)"
+    echo "display manager: $(systemctl is-active display-manager 2>&1)"
+    echo "terminal console: $(systemctl is-active tarkin-console 2>&1)"
+    [[ -x $SYS/specialisation/terminal/bin/switch-to-configuration ]] \
+      && echo "terminal fallback: available" || echo "terminal fallback: not built (needs the 'terminal' specialisation)"
+    ;;
+  terminal)
+    [[ -x $SYS/specialisation/terminal/bin/switch-to-configuration ]] || die "No 'terminal' specialisation in this system."
+    echo "Switching to the on-screen terminal now (the KDE session will close). Back to KDE after a reboot."
+    exec "$SYS/specialisation/terminal/bin/switch-to-configuration" test
+    ;;
+  plasma|kde)
+    [[ -x $SYS/bin/switch-to-configuration ]] || die "$SYS/bin/switch-to-configuration is missing."
+    exec "$SYS/bin/switch-to-configuration" test
+    ;;
+  *) die "Usage: sudo tarkin-display plasma|terminal|status" ;;
+esac

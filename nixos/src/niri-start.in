@@ -1,0 +1,97 @@
+#!/bin/bash
+set -u
+EGL_DIR="@EGL_DIR@"
+DEPS="@DEPS@"
+PATH="@PATH@:$PATH"
+WAIT="${TARKIN_NIRI_WAIT:-45}"
+runtime="${XDG_RUNTIME_DIR:-/tmp}"
+log="$runtime/tarkin-niri.log"
+failed="$runtime/tarkin-niri.failed"
+mali="${LD_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:}$DEPS"
+shim="${LD_PRELOAD:-}"
+
+say() { echo "tarkin-niri: $*" >&2; }
+
+start_hyprland() {
+  unset NIRI_SOCKET
+  export LD_LIBRARY_PATH="$mali" QUIGON_EGL_SHIM_EXE=Hyprland XDG_SESSION_DESKTOP=Hyprland XDG_CURRENT_DESKTOP=Hyprland
+  if [[ -n "$shim" ]]; then export LD_PRELOAD="$shim"; fi
+  local hypr
+  hypr="$(command -v start-hyprland || command -v Hyprland || true)"
+  if [[ -z "$hypr" ]]; then
+    say "Hyprland is missing too."
+    exit 1
+  fi
+  exec "$hypr" "$@"
+}
+
+give_up() {
+  say "$1 Starting Hyprland for the rest of this boot. Log: $log"
+  shift
+  : > "$failed"
+  start_hyprland "$@"
+}
+
+clean() {
+  env -u LD_PRELOAD -u LD_LIBRARY_PATH "$@"
+}
+
+niri_ready() {
+  local sock
+  for sock in "$runtime"/niri.*."$1".sock; do
+    [[ -S "$sock" ]] || continue
+    NIRI_SOCKET="$sock" clean niri msg --json outputs 2>/dev/null | grep -q '"current_mode":[[:space:]]*[0-9]' && return 0
+  done
+  return 1
+}
+
+if [[ -e "$failed" ]]; then
+  say "niri already stopped once in this boot."
+  start_hyprland "$@"
+fi
+if ! command -v niri >/dev/null 2>&1; then
+  give_up "niri is not installed." "$@"
+fi
+if [[ ! -r "$EGL_DIR/libEGL.so.1" ]]; then
+  give_up "$EGL_DIR/libEGL.so.1 is missing (rebuild the system: sudo nixos-rebuild switch)." "$@"
+fi
+if [[ -f "$log" ]]; then mv -f -- "$log" "$log.old"; fi
+say "starting niri on the Mali GPU."
+(
+  unset LD_PRELOAD HYPRLAND_EGL_NO_MODIFIERS AQ_NO_MODIFIERS AQ_DRM_DEVICES NIRI_SOCKET
+  export LD_LIBRARY_PATH="$EGL_DIR${mali:+:$mali}" QUIGON_EGL_SHIM_EXE=niri
+  export XDG_SESSION_DESKTOP=niri XDG_CURRENT_DESKTOP=niri XDG_SESSION_TYPE=wayland
+  export NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY=1
+  exec niri --session
+) > >(clean tee -a "$log" >&2) 2>&1 &
+pid=$!
+began=$SECONDS
+ready=0
+while (( SECONDS - began < WAIT )); do
+  kill -0 "$pid" 2>/dev/null || break
+  if niri_ready "$pid"; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if (( ! ready )); then
+  if kill -0 "$pid" 2>/dev/null; then
+    say "niri shows no screen after ${WAIT}s; stopping it."
+    kill -TERM "$pid" 2>/dev/null
+    for _ in 1 2 3 4 5; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1
+    done
+    kill -KILL "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    give_up "niri did not show a screen." "$@"
+  fi
+  wait "$pid"
+  rc=$?
+  give_up "niri stopped after $((SECONDS - began))s (code $rc)." "$@"
+fi
+say "niri is on screen."
+wait "$pid"
+rc=$?
+give_up "niri closed after $((SECONDS - began))s (code $rc)." "$@"

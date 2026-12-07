@@ -1,0 +1,5 @@
+#!/bin/bash
+case "${1:-}" in
+  on|off) exec kscreen-doctor --dpms "$1" ;;
+  *) echo "Usage: tarkin-dpms on|off (inside KDE Plasma)" >&2; exit 1 ;;
+esac
