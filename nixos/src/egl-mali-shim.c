@@ -1,4 +1,26 @@
+/*
+ * EGL shim for ARM Mali userspace libraries.
+ *
+ * Keep the public declarations and standard types included explicitly: this
+ * file is compiled standalone, so it must not rely on headers that happen to
+ * be pulled in by another translation unit.
+ */
 
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#define LOG(...) do { if (trace) fprintf(stderr, __VA_ARGS__); } while (0)
+
+#define REAL(name) \
+  static __typeof__(name) *real_##name; \
+  if (!real_##name) real_##name = (__typeof__(name) *)dlsym(RTLD_NEXT, #name)
 
 static const char *EXTRA_CLIENT = " EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query"
                                   " EGL_EXT_platform_device EGL_KHR_platform_gbm EGL_MESA_platform_gbm";
