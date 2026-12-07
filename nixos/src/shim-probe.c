@@ -1,8 +1,11 @@
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#ifndef EGL_PLATFORM_GBM_KHR
+#define EGL_PLATFORM_GBM_KHR 0x31D7
+#endif
 
 int main(void) {
     const char *ext = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);

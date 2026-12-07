@@ -1,3 +1,8 @@
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 typedef void *(*get_proc_t)(const char *);
 typedef const char *(*query_string_t)(void *, int32_t);
