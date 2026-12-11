@@ -25,18 +25,17 @@ You need a Chromebook CM1406 in Developer Mode, a USB stick you can erase, and a
 
 1. Copy `install.sh` to ChromeOS Downloads.
 2. Open VT2 (`Ctrl`+`Alt`+`Refresh`, user `chronos`) with the stick plugged in.
-3. Copy the script to `/var/tmp` (Downloads may be mounted `noexec`) and run it from there:
+3. Run:
 
 ```
-cp /home/chronos/user/MyFiles/Downloads/install.sh /var/tmp/install.sh
-cd /var/tmp
-sudo bash ./install.sh --dry-run
-sudo bash ./install.sh
+sudo bash /home/chronos/user/MyFiles/Downloads/install.sh --dry-run
+sudo bash /home/chronos/user/MyFiles/Downloads/install.sh
 ```
 
-If the root filesystem is not found locally, the script downloads the Plasma / `fr` build from the [v2026.12.12 release](https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/tag/v2026.12.12) into `/var/tmp`, checks the checksums, joins the two pieces and writes the stick. About 3.4 GB of free space is needed in `/var/tmp`, plus the same again while joining.
+If the root filesystem is not found locally, the script downloads it to `/var/tmp` and writes it to the stick. The default is the Plasma / `fr` build from
+https://github.com/codebutnotnerd/boot-nixos-on-cm1406/actions/runs/48163168400/artifacts/16219527406
 
-You can also download the `.part-*` files and the `.sha256` files yourself and leave them in Downloads or `/var/tmp`. A `.tar.gz` works too.
+GitHub only serves Actions artifacts to logged-in users, so either export a token first (`export GITHUB_TOKEN=...`, needs read access to the repository) or download the artifact in a browser into Downloads. The script also accepts a `.tar.gz`, or the `.part-*` pieces with their `.sha256`. Artifacts expire after a while.
 
 Options: `--rootfs FILE`, `--rootfs-url URL`, `--wifi-ssid NAME`, `--mali-source FILE`, `--no-gpu`, `--dry-run`, and a target device as the last argument. `ALLOW_NO_WIFI=1`, `WIFI_COUNTRY=FR` and `FORCE_BOARD=1` are read from the environment.
 

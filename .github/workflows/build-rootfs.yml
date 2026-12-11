@@ -18,6 +18,11 @@ jobs:
       matrix:
         include:
           - { desktop: plasma, keymap: fr }
+          - { desktop: plasma, keymap: us }
+          - { desktop: niri,   keymap: fr }
+          - { desktop: niri,   keymap: us }
+          - { desktop: none,   keymap: fr }
+          - { desktop: none,   keymap: us }
     steps:
       - uses: actions/checkout@v4
 

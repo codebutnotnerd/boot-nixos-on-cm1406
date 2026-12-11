@@ -8,11 +8,49 @@
   boot.loader.initScript.enable = false;
   system.build.installBootLoader = lib.mkForce "${pkgs.coreutils}/bin/true";
 
-  boot.kernelModules = lib.mkForce [ "i2c-hid" "hid-multitouch" ];
+  boot.kernelModules = lib.mkForce [ "i2c-hid" "hid-multitouch" "mt7925e" ];
 
   system.systemBuilderCommands = ''
     ln -sfn / $out/kernel-modules
   '';
+
+  systemd.services.tarkin-modules = {
+    description = "Unpack compressed ChromeOS kernel modules";
+    wantedBy = [ "sysinit.target" ];
+    before = [ "sysinit.target" "systemd-modules-load.service" "systemd-udev-trigger.service" "wpa_supplicant-tarkin.service" ];
+    after = [ "local-fs.target" ];
+    unitConfig.DefaultDependencies = false;
+    path = [ pkgs.kmod pkgs.gzip pkgs.xz pkgs.zstd pkgs.findutils pkgs.coreutils ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      dir="/lib/modules/$(uname -r)"
+      [ -d "$dir" ] || exit 0
+      changed=0
+      while IFS= read -r f; do
+        case "$f" in
+          *.ko.gz) gzip -df "$f" ;;
+          *.ko.xz) xz -df "$f" ;;
+          *.ko.zst) zstd -dfq --rm "$f" ;;
+        esac
+        changed=1
+      done < <(find "$dir" \( -name '*.ko.gz' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -type f)
+      fw=/lib/firmware/updates
+      if [ -d "$fw" ]; then
+        find "$fw" -type f \( -name '*.xz' -o -name '*.zst' \) | while IFS= read -r f; do
+          case "$f" in
+            *.xz) xz -df "$f" ;;
+            *.zst) zstd -dfq --rm "$f" ;;
+          esac
+        done
+      fi
+      if [ "$changed" = 1 ] || [ ! -e "$dir/modules.dep" ]; then
+        depmod -a "$(uname -r)"
+      fi
+    '';
+  };
 
   networking.hostName = "asus-cm1406";
 

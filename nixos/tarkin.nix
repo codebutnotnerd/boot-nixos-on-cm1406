@@ -206,7 +206,8 @@ in
 
     systemd.services.tarkin-touchpad = {
       description = "Bind the Elan touchpad to hid-multitouch";
-      after = [ "systemd-modules-load.service" "systemd-udev-settle.service" ];
+      requires = [ "tarkin-modules.service" ];
+      after = [ "tarkin-modules.service" "systemd-modules-load.service" "systemd-udev-settle.service" ];
       before = [ "tarkin-console.service" ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
@@ -227,11 +228,16 @@ in
     };
     systemd.services.wpa_supplicant-tarkin = {
       description = "WPA supplicant for wlan0 (Tarkin)";
-      bindsTo = [ "sys-subsystem-net-devices-wlan0.device" ];
-      after = [ "sys-subsystem-net-devices-wlan0.device" ];
+      requires = [ "tarkin-modules.service" ];
+      after = [ "tarkin-modules.service" "systemd-modules-load.service" "systemd-udev-settle.service" ];
       wantedBy = [ "multi-user.target" ];
       unitConfig.ConditionPathExists = "/var/lib/tarkin/wpa_supplicant.conf";
       serviceConfig = {
+        ExecStartPre = pkgs.writeShellScript "wait-wlan0" ''
+          n=0
+          while [ ! -e /sys/class/net/wlan0 ] && [ "$n" -lt 40 ]; do sleep 1; n=$((n+1)); done
+          [ -e /sys/class/net/wlan0 ]
+        '';
         ExecStart = "${pkgs.wpa_supplicant}/bin/wpa_supplicant -D nl80211 -i wlan0 -c /var/lib/tarkin/wpa_supplicant.conf";
         Restart = "on-failure";
         RestartSec = 5;

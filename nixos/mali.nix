@@ -139,7 +139,7 @@ in
     systemd.services.tarkin-mali-setup = {
       description = "Prepare the Mali-G57 userspace driver (libmali from ChromeOS)";
       wantedBy = [ "multi-user.target" ];
-      after = [ "local-fs.target" "systemd-udev-settle.service" "systemd-modules-load.service" ];
+      after = [ "local-fs.target" "tarkin-modules.service" "systemd-udev-settle.service" "systemd-modules-load.service" ];
       before = [ "tarkin-console.service" ];
       serviceConfig = {
         Type = "oneshot";

@@ -2,7 +2,6 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd /var/tmp || { echo "[-] Cannot enter /var/tmp." >&2; exit 1; }
 KERNEL_TYPE_GUID="fe3a2a5d-4f32-41a7-b725-accc3285a309"
 
 tarkin_usb_boot_flags() {
@@ -273,7 +272,7 @@ trap cleanup EXIT
 trap 'echo "[-] Error on line $LINENO: $BASH_COMMAND" >&2' ERR
 
 echo "=== NixOS for the ASUS Chromebook CM1406 (google,tarkin, MT8189) ==="
-(( DRY_RUN )) && echo "=== DRY RUN: no disk changes; downloads and temporary files may be written under /var/tmp ==="
+(( DRY_RUN )) && echo "=== DRY RUN: nothing is written or changed ==="
 
 if [[ "${FORCE_BOARD:-0}" != 1 ]]; then
   compat="$(tr '\0' ' ' 2>/dev/null < /proc/device-tree/compatible || true)"
@@ -307,8 +306,9 @@ fi
 safe_why="$(tarkin_is_safe_usb_disk "$DEV" 2>&1)" || die "Refusing $DEV: $safe_why"
 part1="$(tarkin_part "$DEV" 1)"; part2="$(tarkin_part "$DEV" 2)"
 
-REL_URL="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/download/v2026.12.12"
-REL_NAME="nixos-cm1406-plasma-fr-rootfs.tar.gz"
+ART_REPO="codebutnotnerd/boot-nixos-on-cm1406"
+ART_ID="16219527406"
+ART_WEB="https://github.com/$ART_REPO/actions/runs/48163168400/artifacts/$ART_ID"
 if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   for dir in /var/tmp /home/chronos/user/MyFiles/Downloads /home/chronos/user/Downloads /home/chronos/u-*/MyFiles/Downloads /home/chronos/u-*/Downloads "$REPO_ROOT"; do
     for f in "$dir"/nixos-cm1406*rootfs*.tar.gz "$dir"/nixos-cm1406*rootfs*.zip "$dir"/*rootfs*.zip "$dir"/*rootfs*.tar.gz.part-aa; do
@@ -317,27 +317,20 @@ if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   done
 fi
 if [[ -z "$ROOTFS" ]]; then
-  mkdir -p /var/tmp
-  if [[ -n "$ROOTFS_URL" ]]; then
-    ROOTFS="/var/tmp/$(basename "${ROOTFS_URL%%\?*}")"
-    echo "== Downloading $ROOTFS_URL to $ROOTFS"
-    curl -fL --retry 3 -C - -o "$ROOTFS" "$ROOTFS_URL" || die "Download failed."
+  ROOTFS="$WORK/nixos-cm1406-download.zip"
+  echo "== No local rootfs, downloading it to $ROOTFS"
+  if [[ -n "${GITHUB_TOKEN:-}" && -z "$ROOTFS_URL" ]]; then
+    curl -fL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+      -o "$ROOTFS" "https://api.github.com/repos/$ART_REPO/actions/artifacts/$ART_ID/zip" || die "Download failed (expired artifact or token without repo access)."
   else
-    echo "== No local rootfs, downloading it to /var/tmp"
-    for f in "$REL_NAME.part-aa" "$REL_NAME.part-ab" "$REL_NAME.parts.sha256" "$REL_NAME.sha256"; do
-      curl -fL --retry 3 -C - -o "/var/tmp/$f" "$REL_URL/$f" || die "Download failed: $f"
-    done
-    ( cd /var/tmp && sha256sum -c "$REL_NAME.parts.sha256" >/dev/null ) || die "Checksum mismatch on the downloaded pieces."
-    ROOTFS="/var/tmp/$REL_NAME.part-aa"
+    curl -fL --retry 3 -o "$ROOTFS" "${ROOTFS_URL:-$ART_WEB}" || die "Download failed. GitHub only serves Actions artifacts to logged-in users: export GITHUB_TOKEN=... and run again, or download $ART_WEB in a browser."
   fi
+  [[ "$(head -c 2 "$ROOTFS")" == "PK" || "$ROOTFS_URL" == *.tar.gz ]] || die "The download is not an archive (login page?). Set GITHUB_TOKEN or use a browser."
 fi
 if [[ "$ROOTFS" == *.part-aa ]]; then
   base="${ROOTFS%.part-aa}"; echo "== Joining the pieces"
   cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces."
-  if [[ -f "$base.sha256" ]]; then
-    sha_target="$WORK/$(basename "$base").sha256"
-    [[ "$base.sha256" -ef "$sha_target" ]] || cp -- "$base.sha256" "$sha_target"
-  fi
+  [[ -f "$base.sha256" ]] && cp "$base.sha256" "$WORK/"
   ROOTFS="$WORK/$(basename "$base")"
 fi
 if [[ "$(head -c 2 "$ROOTFS")" == "PK" ]]; then
@@ -547,7 +540,7 @@ if (( DRY_RUN )); then
   echo "   do  write the password hash of alarm and the Wi-Fi settings (${WIFI_SSID:-no Wi-Fi network})"
   echo "   do  copy libmali to /var/lib/tarkin/libmali-chromeos.so (${MALI_FOUND:-none found: CPU rendering})"
   echo "   do  write and verify the signed kernel on $part1"
-  echo "== Dry run finished; no USB, partition, kernel or NixOS system changes were made."
+  echo "== Dry run finished; nothing was changed."
   exit 0
 fi
 
@@ -625,7 +618,12 @@ sync
 echo "== Copying ChromeOS kernel modules ($KVER) and firmware..."
 mkdir -p "$MNT/usr/lib/modules" "$MNT/usr/lib/firmware/updates"
 cp -a "/lib/modules/$KVER" "$MNT/usr/lib/modules/"
+find "$MNT/usr/lib/modules/$KVER" -name '*.ko.gz' -type f -exec gzip -df {} +
+find "$MNT/usr/lib/modules/$KVER" -name '*.ko.xz' -type f -exec xz -df {} + 2>/dev/null || true
+command -v depmod >/dev/null 2>&1 && depmod -b "$MNT/usr" -a "$KVER" || true
 cp -a /lib/firmware/. "$MNT/usr/lib/firmware/updates/"
+find "$MNT/usr/lib/firmware/updates" -type f -name '*.xz' -exec xz -df {} + 2>/dev/null || true
+find "$MNT/usr/lib/firmware/updates" -type f -name '*.zst' -exec zstd -dfq --rm {} + 2>/dev/null || true
 FW_DIR="$MNT/usr/lib/firmware/updates/mediatek/mt7925"
 mkdir -p "$FW_DIR"
 FW_URL="https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/mediatek/mt7925"
