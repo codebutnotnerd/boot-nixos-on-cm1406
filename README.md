@@ -32,10 +32,7 @@ sudo bash /home/chronos/user/MyFiles/Downloads/install.sh --dry-run
 sudo bash /home/chronos/user/MyFiles/Downloads/install.sh
 ```
 
-If the root filesystem is not found locally, the script downloads it to `/var/tmp` and writes it to the stick. The default is the Plasma / `fr` build from
-https://github.com/codebutnotnerd/boot-nixos-on-cm1406/actions/runs/48163168400/artifacts/16219527406
-
-GitHub only serves Actions artifacts to logged-in users, so either export a token first (`export GITHUB_TOKEN=...`, needs read access to the repository) or download the artifact in a browser into Downloads. The script also accepts a `.tar.gz`, or the `.part-*` pieces with their `.sha256`. Artifacts expire after a while.
+If the root filesystem is not found locally, the script downloads the prebuilt Plasma / `fr` build from the v2026.12.12 release (two pieces plus checksum, about 3.4 GB) into `/var/tmp`, joins them, checks the checksum and writes the stick. You need about 7 GB free in `/var/tmp`. You can also put a `.tar.gz`, a `.zip` or the `.part-*` pieces with their `.sha256` in ChromeOS Downloads, or use `--rootfs`.
 
 Options: `--rootfs FILE`, `--rootfs-url URL`, `--wifi-ssid NAME`, `--mali-source FILE`, `--no-gpu`, `--dry-run`, and a target device as the last argument. `ALLOW_NO_WIFI=1`, `WIFI_COUNTRY=FR` and `FORCE_BOARD=1` are read from the environment.
 
@@ -43,12 +40,7 @@ Boot from the stick with `Ctrl`+`U`. If it does not come up, run the installer a
 
 libmali is ARM's proprietary driver. It is copied from ChromeOS during the install and prepared at boot by `tarkin-mali-setup`. With `--no-gpu` the desktop runs on the CPU.
 
-## (if you want to build the root filesystem yourself)
-
-
-
-
-
+## Build the root filesystem yourself
 
 On an aarch64 Linux with Nix and flakes (the Crostini terminal of the Chromebook works):
 

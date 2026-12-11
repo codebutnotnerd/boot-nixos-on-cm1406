@@ -306,9 +306,9 @@ fi
 safe_why="$(tarkin_is_safe_usb_disk "$DEV" 2>&1)" || die "Refusing $DEV: $safe_why"
 part1="$(tarkin_part "$DEV" 1)"; part2="$(tarkin_part "$DEV" 2)"
 
-ART_REPO="codebutnotnerd/boot-nixos-on-cm1406"
-ART_ID="16219527406"
-ART_WEB="https://github.com/$ART_REPO/actions/runs/48163168400/artifacts/$ART_ID"
+RELEASE_TAG="v2026.12.12"
+RELEASE_NAME="nixos-cm1406-plasma-fr-rootfs.tar.gz"
+RELEASE_URL="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/download/$RELEASE_TAG"
 if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   for dir in /var/tmp /home/chronos/user/MyFiles/Downloads /home/chronos/user/Downloads /home/chronos/u-*/MyFiles/Downloads /home/chronos/u-*/Downloads "$REPO_ROOT"; do
     for f in "$dir"/nixos-cm1406*rootfs*.tar.gz "$dir"/nixos-cm1406*rootfs*.zip "$dir"/*rootfs*.zip "$dir"/*rootfs*.tar.gz.part-aa; do
@@ -317,20 +317,23 @@ if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   done
 fi
 if [[ -z "$ROOTFS" ]]; then
-  ROOTFS="$WORK/nixos-cm1406-download.zip"
-  echo "== No local rootfs, downloading it to $ROOTFS"
-  if [[ -n "${GITHUB_TOKEN:-}" && -z "$ROOTFS_URL" ]]; then
-    curl -fL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-      -o "$ROOTFS" "https://api.github.com/repos/$ART_REPO/actions/artifacts/$ART_ID/zip" || die "Download failed (expired artifact or token without repo access)."
+  if [[ -n "$ROOTFS_URL" ]]; then
+    ROOTFS="$WORK/nixos-cm1406-download"
+    echo "== Downloading $ROOTFS_URL"
+    curl -fL --retry 3 -C - -o "$ROOTFS" "$ROOTFS_URL" || die "Download failed."
   else
-    curl -fL --retry 3 -o "$ROOTFS" "${ROOTFS_URL:-$ART_WEB}" || die "Download failed. GitHub only serves Actions artifacts to logged-in users: export GITHUB_TOKEN=... and run again, or download $ART_WEB in a browser."
+    echo "== No local rootfs, downloading $RELEASE_NAME from release $RELEASE_TAG to $WORK"
+    for f in "$RELEASE_NAME.part-aa" "$RELEASE_NAME.part-ab" "$RELEASE_NAME.sha256"; do
+      curl -fL --retry 3 -C - -o "$WORK/$f" "$RELEASE_URL/$f" || die "Download of $f failed. Check the network, or download the release files in a browser into ChromeOS Downloads."
+    done
+    ROOTFS="$WORK/$RELEASE_NAME.part-aa"
   fi
-  [[ "$(head -c 2 "$ROOTFS")" == "PK" || "$ROOTFS_URL" == *.tar.gz ]] || die "The download is not an archive (login page?). Set GITHUB_TOKEN or use a browser."
 fi
 if [[ "$ROOTFS" == *.part-aa ]]; then
   base="${ROOTFS%.part-aa}"; echo "== Joining the pieces"
-  cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces."
-  [[ -f "$base.sha256" ]] && cp "$base.sha256" "$WORK/"
+  cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces (need free space in $WORK for the joined file)."
+  [[ "$(dirname "$ROOTFS")" == "$WORK" ]] && rm -f "$base".part-*
+  [[ -f "$base.sha256" && "$(dirname "$base")" != "$WORK" ]] && cp "$base.sha256" "$WORK/"
   ROOTFS="$WORK/$(basename "$base")"
 fi
 if [[ "$(head -c 2 "$ROOTFS")" == "PK" ]]; then
@@ -620,7 +623,7 @@ mkdir -p "$MNT/usr/lib/modules" "$MNT/usr/lib/firmware/updates"
 cp -a "/lib/modules/$KVER" "$MNT/usr/lib/modules/"
 find "$MNT/usr/lib/modules/$KVER" -name '*.ko.gz' -type f -exec gzip -df {} +
 find "$MNT/usr/lib/modules/$KVER" -name '*.ko.xz' -type f -exec xz -df {} + 2>/dev/null || true
-command -v depmod >/dev/null 2>&1 && depmod -b "$MNT/usr" -a "$KVER" || true
+if command -v depmod >/dev/null 2>&1; then depmod -b "$MNT/usr" -a "$KVER"; else echo "   [i] depmod not found: the module index is rebuilt at first boot."; fi
 cp -a /lib/firmware/. "$MNT/usr/lib/firmware/updates/"
 find "$MNT/usr/lib/firmware/updates" -type f -name '*.xz' -exec xz -df {} + 2>/dev/null || true
 find "$MNT/usr/lib/firmware/updates" -type f -name '*.zst' -exec zstd -dfq --rm {} + 2>/dev/null || true
