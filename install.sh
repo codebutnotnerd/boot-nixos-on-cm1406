@@ -2,6 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd /var/tmp || { echo "[-] Cannot enter /var/tmp." >&2; exit 1; }
 KERNEL_TYPE_GUID="fe3a2a5d-4f32-41a7-b725-accc3285a309"
 
 tarkin_usb_boot_flags() {
@@ -272,7 +273,7 @@ trap cleanup EXIT
 trap 'echo "[-] Error on line $LINENO: $BASH_COMMAND" >&2' ERR
 
 echo "=== NixOS for the ASUS Chromebook CM1406 (google,tarkin, MT8189) ==="
-(( DRY_RUN )) && echo "=== DRY RUN: nothing is written or changed ==="
+(( DRY_RUN )) && echo "=== DRY RUN: no disk changes; downloads and temporary files may be written under /var/tmp ==="
 
 if [[ "${FORCE_BOARD:-0}" != 1 ]]; then
   compat="$(tr '\0' ' ' 2>/dev/null < /proc/device-tree/compatible || true)"
@@ -333,7 +334,10 @@ fi
 if [[ "$ROOTFS" == *.part-aa ]]; then
   base="${ROOTFS%.part-aa}"; echo "== Joining the pieces"
   cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces."
-  [[ -f "$base.sha256" ]] && cp "$base.sha256" "$WORK/"
+  if [[ -f "$base.sha256" ]]; then
+    sha_target="$WORK/$(basename "$base").sha256"
+    [[ "$base.sha256" -ef "$sha_target" ]] || cp -- "$base.sha256" "$sha_target"
+  fi
   ROOTFS="$WORK/$(basename "$base")"
 fi
 if [[ "$(head -c 2 "$ROOTFS")" == "PK" ]]; then
@@ -543,7 +547,7 @@ if (( DRY_RUN )); then
   echo "   do  write the password hash of alarm and the Wi-Fi settings (${WIFI_SSID:-no Wi-Fi network})"
   echo "   do  copy libmali to /var/lib/tarkin/libmali-chromeos.so (${MALI_FOUND:-none found: CPU rendering})"
   echo "   do  write and verify the signed kernel on $part1"
-  echo "== Dry run finished; nothing was changed."
+  echo "== Dry run finished; no USB, partition, kernel or NixOS system changes were made."
   exit 0
 fi
 
