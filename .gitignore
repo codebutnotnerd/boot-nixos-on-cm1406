@@ -1,3 +1,4 @@
 nixos-cm1406*-rootfs.tar.gz*
 *.part-*
 result
+__pycache__/
