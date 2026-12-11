@@ -1,7 +1,5 @@
 name: Build rootfs
 
-# Pushing a tag like v2026.12.07 builds every variant on an ARM runner and publishes them
-# as a GitHub Release. "Run workflow" (manual) only builds and keeps the files as artifacts.
 on:
   push:
     tags: ["v*"]
@@ -20,6 +18,11 @@ jobs:
       matrix:
         include:
           - { desktop: plasma, keymap: fr }
+          - { desktop: plasma, keymap: us }
+          - { desktop: niri,   keymap: fr }
+          - { desktop: niri,   keymap: us }
+          - { desktop: none,   keymap: fr }
+          - { desktop: none,   keymap: us }
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +75,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh out
-          gh release create "$GITHUB_REF_NAME" out/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --notes "Prebuilt root filesystems for the ASUS Chromebook CM1406. Download all .part-* files of one variant plus its .sha256, then: cat NAME.tar.gz.part-* > NAME.tar.gz and use install/install-nixos.sh --rootfs NAME.tar.gz"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" \
+              --notes "Prebuilt root filesystems for the ASUS Chromebook CM1406. Download all .part-* files of one variant plus its .sha256 into ChromeOS Downloads and run install.sh from the project: it joins the pieces and checks them."
+          fi
