@@ -42,8 +42,6 @@ for c in nix nix-store tar gzip sha256sum mktemp; do command -v "$c" >/dev/null 
 paths="" ; stage="" ; src=""
 trap 'rm -rf "$paths" "$stage" "$src"' EXIT
 
-# Build from a clean copy of the sources: a `path:` flake would otherwise copy the whole
-# directory (including any previous rootfs tarball) into the Nix store.
 src="$(mktemp -d)"
 tar -C "$HERE" -cf - flake.nix $([[ -f "$HERE/flake.lock" ]] && echo flake.lock) nixos | tar -C "$src" -xf -
 if [[ -n "$DESKTOP" ]]; then
@@ -96,4 +94,4 @@ mv -f "$OUT.tmp" "$OUT"
 
 echo "[+] $OUT ($(du -h "$OUT" | cut -f1))"
 echo "    Copy $(basename "$OUT") and $(basename "$OUT").sha256 to ChromeOS Downloads (Linux files > ChromeOS: drag in the Files app),"
-echo "    then in VT2:  sudo bash install/install-nixos.sh --rootfs <path to that file>"
+echo "    then in VT2:  sudo bash install.sh --rootfs <path to that file>"

@@ -1,26 +1,7 @@
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GLES3/gl3.h>
-#include <GLES2/gl2ext.h>
-#include <drm/drm.h>
-#include <drm/drm_fourcc.h>
-#include <drm/drm_mode.h>
-#include <fcntl.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
-#include <time.h>
-#include <unistd.h>
 static PFNEGLCREATEIMAGEKHRPROC p_eglCreateImageKHR;
 static PFNGLEGLIMAGETARGETRENDERBUFFERSTORAGEOESPROC p_glEGLImageTargetRenderbufferStorageOES;
-#define eglCreateImageKHR p_eglCreateImageKHR
-#define glEGLImageTargetRenderbufferStorageOES p_glEGLImageTargetRenderbufferStorageOES
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
-#define CHECK(c, m) do { if (!(c)) { fprintf(stderr, "FAIL: %s (egl 0x%x gl 0x%x)\n", m, eglGetError(), glGetError()); return 1; } } while (0)
 
 int main(int argc, char **argv) {
   int frames = argc > 1 ? atoi(argv[1]) : 100;

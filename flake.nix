@@ -11,9 +11,6 @@
         ./nixos/tarkin.nix
         ./nixos/configuration.nix
       ]
-      # nixos/variant.nix is written by scripts/build-nixos-rootfs.sh (--desktop/--keymap).
-      # It pins the installed system to the variant it was built as, so
-      # `nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406` keeps the same desktop and keymap.
       ++ nixpkgs.lib.optional (builtins.pathExists ./nixos/variant.nix) ./nixos/variant.nix;
     };
   };

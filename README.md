@@ -1,76 +1,81 @@
 # NixOS on the ASUS Chromebook CM1406
 
-This project runs NixOS on the ASUS Chromebook CM1406 (`google,tarkin`, MediaTek MT8189). It uses the Chromebook kernel and Developer Mode signing keys. The USB installer erases the selected USB drive; it does not install to the internal eMMC.
+NixOS for the ASUS Chromebook CM1406 (`google,tarkin`, MediaTek MT8189), booted from a USB stick. Port of the Arch Linux ARM stick project.
 
-## Desktop
+Experimental. It has only been tried on one machine, it erases the target USB drive, and you use it at your own risk.
 
-Choose the session in `nixos/configuration.nix` with `tarkin.desktop`:
+## How it boots
 
-- `none`: terminal only
-- `niri` or `hyprland`: Wayland compositor
+The Chromebook stays in Developer Mode and boots the ChromeOS kernel, re-signed with the developer keys and stored in partition 1 of the stick. Partition 2 holds the NixOS root. NixOS does not bring its own kernel, initrd or boot loader: `/sbin/init` points to the system profile, so `nixos-rebuild switch` works without touching the kernel. ChromeOS modules and firmware are copied to the stick.
+
+## Desktops
+
+Set with `tarkin.desktop` in `nixos/configuration.nix`:
+
+- `none`: on-screen terminal (cage + foot)
+- `niri`, `hyprland`: Wayland compositors, on the Mali-G57 GPU when libmali is ready
 - `kwin`: KWin with a foot terminal
 - `plasma`: KDE Plasma 6
 
-The Niri and Hyprland sessions use the Mali GPU when the libmali setup is ready. KWin and Plasma try the Mali path and fall back to software rendering if it cannot start. GPU support is aimed at the compositor; it does not enable hardware acceleration in every application.
+KWin and Plasma try the Mali GPU first and fall back to software rendering. Only the compositor runs on the GPU; applications still render on the CPU. Plasma on libmali is not fully validated.
 
-## Prebuilt root filesystems (GitHub Releases)
+## Install
 
-Each release publishes the root filesystem for several variants (`plasma`, `niri`, `none` x `fr`, `us`), so you do not have to build anything. Download all the `.part-*` files of one variant and its `.sha256`, put them in the same folder, then rebuild the archive:
+You need a Chromebook CM1406 in Developer Mode, a USB stick you can erase, and a network connection in ChromeOS.
 
-```sh
-cat nixos-cm1406-plasma-fr-rootfs.tar.gz.part-* > nixos-cm1406-plasma-fr-rootfs.tar.gz
-sudo bash install/install-nixos.sh --rootfs nixos-cm1406-plasma-fr-rootfs.tar.gz /dev/sdX
+1. Copy `install.sh` to ChromeOS Downloads.
+2. Open VT2 (`Ctrl`+`Alt`+`Refresh`, user `chronos`) with the stick plugged in.
+3. Run:
+
+```
+sudo bash /home/chronos/user/MyFiles/Downloads/install.sh --dry-run
+sudo bash /home/chronos/user/MyFiles/Downloads/install.sh
 ```
 
-The installed system keeps its variant: `nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406` uses the same desktop and keymap. Releases are built by `.github/workflows/build-rootfs.yml` when a `v*` tag is pushed. To build one variant yourself: `bash scripts/build-nixos-rootfs.sh --desktop plasma --keymap fr`.
+If the root filesystem is not found locally, the script downloads the Plasma / `fr` build from the [v2026.12.12 release](https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/tag/v2026.12.12) into `/var/tmp`, checks the checksums, joins the two pieces and writes the stick. About 3.4 GB of free space is needed in `/var/tmp`, plus the same again while joining.
 
-## Build
+You can also download the `.part-*` files and the `.sha256` files yourself and leave them in Downloads or `/var/tmp`. A `.tar.gz` works too.
 
-Build the root filesystem on the device or in an AArch64 Crostini container with Nix and flakes enabled:
+Options: `--rootfs FILE`, `--rootfs-url URL`, `--wifi-ssid NAME`, `--mali-source FILE`, `--no-gpu`, `--dry-run`, and a target device as the last argument. `ALLOW_NO_WIFI=1`, `WIFI_COUNTRY=FR` and `FORCE_BOARD=1` are read from the environment.
 
-```sh
-bash scripts/build-nixos-rootfs.sh
+Boot from the stick with `Ctrl`+`U`. If it does not come up, run the installer again; it keeps a log in `/var/tmp/tarkin-nixos-install.log`.
+
+libmali is ARM's proprietary driver. It is copied from ChromeOS during the install and prepared at boot by `tarkin-mali-setup`. With `--no-gpu` the desktop runs on the CPU.
+
+## Build the root filesystem yourself
+
+On an aarch64 Linux with Nix and flakes (the Crostini terminal of the Chromebook works):
+
+```
+bash scripts/build-nixos-rootfs.sh --desktop plasma --keymap fr
 ```
 
-This creates `nixos-cm1406-rootfs.tar.gz` and its `.sha256` file. Copy both files and the project directory to ChromeOS Downloads.
+Then pass the result to `install.sh --rootfs`. Without options, the build uses `nixos/configuration.nix`. Release builds are made by `.github/workflows/build-rootfs.yml` on `v*` tags and split into pieces under 2 GiB (`scripts/split-for-release.sh`); join them with `cat X.tar.gz.part-* > X.tar.gz`.
 
-## Install to a USB drive
+After boot, change settings in `/etc/nixos-cm1406/nixos/configuration.nix` and apply them with:
 
-Boot ChromeOS in Developer Mode and open VT2. From the project directory, identify the USB device and run the dry run first:
-
-```sh
-sudo bash install/install-nixos.sh --dry-run /dev/sdX
 ```
-
-Replace `/dev/sdX` with the whole USB drive, not a partition. Check the displayed target before installing:
-
-```sh
-sudo bash install/install-nixos.sh /dev/sdX
-```
-
-The installer erases that USB drive. It leaves the internal eMMC alone. It checks the root filesystem archive against its checksum before writing. It copies libmali from ChromeOS when available; use `--mali-source FILE` to provide a library manually, or `--no-gpu` to skip it.
-
-VT2 uses a QWERTY layout. When setting the password, use only characters that can be typed correctly there: `b c d e f g h i j k l n o p r s t u v x`.
-
-Boot from the USB drive with `Ctrl`+`U`. If it does not boot, run `sudo bash scripts/set-cmdline.sh /dev/sdX --debug` from ChromeOS, boot once more, then inspect `/sys/fs/pstore/console-ramoops-0`.
-
-## After boot
-
-The installed configuration is in `/etc/nixos-cm1406`.
-
-```sh
 sudo nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406
-sudo tarkin-gpu-check
 ```
 
-The GPU setup state is stored in `/var/lib/tarkin/gpu/`. The KDE session log is `~/tarkin-kde.log`. To force software rendering, set `TARKIN_RENDER=software` in `/etc/tarkin/console.env`.
+## Layout
+
+| Path | Contents |
+|---|---|
+| `install.sh` | single-file USB installer |
+| `flake.nix` | nixos-26.11, aarch64, configuration `cm1406` |
+| `nixos/cm1406.nix` | boot setup, sysctl, logind, touchpad quirk |
+| `nixos/tarkin.nix` | user, console, Wi-Fi, sound, touchpad, desktop selection |
+| `nixos/plasma.nix` | KWin and Plasma sessions |
+| `nixos/mali.nix`, `nixos/mali-pkgs.nix` | Mali-G57 stack: EGL shim, probes, libmali setup |
+| `nixos/src/` | shim and probe sources, RELR patcher, script templates |
+| `scripts/` | rootfs build, release splitting, kernel command line tool |
 
 ## Limitations
 
-- The ChromeOS kernel rejects the configured `vm.mmap_rnd_bits` value, so the incompatible sysctl setting is omitted.
-- The kernel has no virtual consoles. `Ctrl`+`Alt`+`F2` is not available in NixOS.
-- Use `nixos-rebuild test` before `switch` when changing the desktop.
-- Smooth mode, Vitrum Plus and the Widevine helper are not ported.
-- The project has been tested on a CM1406 for boot, Wi-Fi, Mali probes, Niri startup and Plasma startup. `gpuapp`, installation on other units and the behaviour of every Plasma component have not been fully tested.
+- Suspend is disabled.
+- No firewall (netfilter support of the ChromeOS kernel is untested).
+- Only the CM1406 has been tested.
+- Internal storage (eMMC) install is not supported.
 
-MIT license. See `LICENSE`.
+MIT license, see `LICENSE`.

@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Cut a rootfs tarball into pieces below GitHub's 2 GiB limit per release asset.
-# Usage: bash scripts/split-for-release.sh ROOTFS.tar.gz [OUTDIR]
-# Produces in OUTDIR (default: next to the tarball):
-#   ROOTFS.tar.gz.part-aa, .part-ab, ...   the pieces
-#   ROOTFS.tar.gz.sha256                   checksum of the whole tarball (as install-nixos.sh expects it)
-#   ROOTFS.tar.gz.parts.sha256             checksums of the pieces
-# The original tarball is removed to save disk space (CI runners are small).
-# Rebuild it with:  cat ROOTFS.tar.gz.part-* > ROOTFS.tar.gz
 set -euo pipefail
 die() { echo "[-] $*" >&2; exit 1; }
 
@@ -15,7 +7,7 @@ IN="${1:?Usage: split-for-release.sh ROOTFS.tar.gz [OUTDIR]}"
 OUTDIR="${2:-$(dirname "$IN")}"
 mkdir -p "$OUTDIR"
 base="$(basename "$IN")"
-PART_SIZE="${PART_SIZE:-1900M}"   # under 2 GiB, GitHub's per-asset limit
+PART_SIZE="${PART_SIZE:-1900M}"
 
 ( cd "$(dirname "$IN")" && sha256sum -c "$base.sha256" >/dev/null ) || die "Checksum of $IN does not match."
 [[ "$OUTDIR" -ef "$(dirname "$IN")" ]] || cp -f "$IN.sha256" "$OUTDIR/"

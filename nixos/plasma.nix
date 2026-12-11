@@ -66,7 +66,6 @@ let
   '';
 
   launcherSource = pkgs.writeText "kwin-launcher.c" ''
-    #include <unistd.h>
 
     int main(int argc, char **argv)
     {

@@ -36,7 +36,7 @@ mkdir -p "$STATE" || exit 1
 
 if [ ! -s "$SRC" ]; then
   rm -f "$STATE/ready" "$STATE/stamp"
-  printf '%s\n' "No libmali at $SRC. The installer copies it from ChromeOS (install/install-nixos.sh, or --mali-source FILE); the desktop runs on the CPU until then." > "$STATE/failed"
+  printf '%s\n' "No libmali at $SRC. The installer copies it from ChromeOS (install.sh, or --mali-source FILE); the desktop runs on the CPU until then." > "$STATE/failed"
   log "no libmali at $SRC; nothing to prepare (software rendering)."
   exit 0
 fi
