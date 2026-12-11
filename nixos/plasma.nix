@@ -130,6 +130,13 @@ in
         Timeout=0
       '';
 
+      environment.etc."systemd/user/akonadi_control.service".source = "/dev/null";
+
+      environment.etc."xdg/baloofilerc".text = ''
+        [Basic Settings]
+        Indexing-Enabled=false
+      '';
+
       environment.etc."xdg/kdeglobals".text = ''
         [General]
         ColorScheme=BreezeDark

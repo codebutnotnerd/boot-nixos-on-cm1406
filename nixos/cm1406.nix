@@ -52,6 +52,8 @@
     '';
   };
 
+  zramSwap.enable = true;
+
   networking.hostName = "asus-cm1406";
 
   fileSystems."/" = {

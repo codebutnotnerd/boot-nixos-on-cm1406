@@ -233,11 +233,6 @@ in
       wantedBy = [ "multi-user.target" ];
       unitConfig.ConditionPathExists = "/var/lib/tarkin/wpa_supplicant.conf";
       serviceConfig = {
-        ExecStartPre = pkgs.writeShellScript "wait-wlan0" ''
-          n=0
-          while [ ! -e /sys/class/net/wlan0 ] && [ "$n" -lt 40 ]; do sleep 1; n=$((n+1)); done
-          [ -e /sys/class/net/wlan0 ]
-        '';
         ExecStart = "${pkgs.wpa_supplicant}/bin/wpa_supplicant -D nl80211 -i wlan0 -c /var/lib/tarkin/wpa_supplicant.conf";
         Restart = "on-failure";
         RestartSec = 5;
