@@ -43,7 +43,12 @@ Boot from the stick with `Ctrl`+`U`. If it does not come up, run the installer a
 
 libmali is ARM's proprietary driver. It is copied from ChromeOS during the install and prepared at boot by `tarkin-mali-setup`. With `--no-gpu` the desktop runs on the CPU.
 
-## Build the root filesystem yourself
+## (if you want to build the root filesystem yourself)
+
+
+
+
+
 
 On an aarch64 Linux with Nix and flakes (the Crostini terminal of the Chromebook works):
 
