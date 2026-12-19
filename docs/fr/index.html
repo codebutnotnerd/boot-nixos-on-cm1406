@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Construire et installer NixOS sur l'ASUS Chromebook CM1406 depuis un environnement ARM64. Démarrage sur clé USB, l'eMMC interne n'est pas touchée.">
+  <meta name="theme-color" content="#171b20">
+  <title>NixOS sur l'ASUS Chromebook CM1406</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Aller au contenu</a>
+<div class="page">
+  <header>
+    <h1>NixOS sur l'ASUS Chromebook CM1406</h1>
+    <p>Un système NixOS ARM64 installé sur une clé USB depuis le mode développeur de ChromeOS. L'installateur réutilise et re-signe le noyau ChromeOS en cours d'exécution. L'eMMC interne n'est ni repartitionnée ni effacée.</p>
+    <nav aria-label="Sur cette page">
+      <a href="#etat">État</a>
+      <a href="#prerequis">Prérequis</a>
+      <a href="#systeme">Système de fichiers</a>
+      <a href="#installer">Installer</a>
+      <a href="#bureau">Bureau</a>
+      <a href="#gpu">GPU</a>
+      <a href="#depannage">Dépannage</a>
+      <a href="#diagnostic">Diagnostic</a>
+      <a href="#telechargement">Téléchargement</a>
+      <a href="hardware.html">Matériel testé</a>
+      <a href="../index.html" hreflang="en" lang="en">English</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <section id="etat" aria-labelledby="etat-title">
+      <h2 id="etat-title">État</h2>
+      <table>
+        <caption>État du projet pour l'ASUS CM1406. Le README indique des tests sur un CM1406 ; tous les composants du bureau et toutes les applications GPU ne sont pas validés.</caption>
+        <thead><tr><th scope="col">Élément</th><th scope="col">État</th><th scope="col">Remarques</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Matériel visé</th><td>Pris en charge</td><td>ASUS CM1406, carte ChromeOS <code>google,tarkin</code>, MediaTek MT8189, AArch64.</td></tr>
+          <tr><th scope="row">Démarrage USB</th><td>Testé</td><td>Utilise le noyau du Chromebook re-signé avec les clés du mode développeur. Aucun noyau NixOS séparé n'est installé.</td></tr>
+          <tr><th scope="row">eMMC interne</th><td>Non touchée</td><td>L'installateur USB vérifie la cible et refuse le disque système interne.</td></tr>
+          <tr><th scope="row">Wi-Fi</th><td>Testé</td><td>MediaTek MT7925. Le noyau ChromeOS ne peut pas charger de modules compressés : l'installateur et un service au démarrage les décompressent. L'installateur peut réutiliser le réseau ChromeOS enregistré ou configurer un SSID.</td></tr>
+          <tr><th scope="row">Bluetooth</th><td>Signalé comme fonctionnel</td><td>Signalé par un utilisateur. Le contrôleur est vérifié par <code>tarkin-doctor</code>.</td></tr>
+          <tr><th scope="row">Microphone</th><td>Signalé comme fonctionnel</td><td>Signalé par un utilisateur.</td></tr>
+          <tr><th scope="row">Webcam</th><td>Non testée</td><td>La liste des périphériques est affichée par <code>tarkin-doctor</code>. Les retours sont bienvenus.</td></tr>
+          <tr><th scope="row">Installation et tests Mali-G57</th><td>Testé</td><td>Le pilote utilisateur <code>libmali</code> de ChromeOS est préparé au premier démarrage s'il a été copié par l'installateur.</td></tr>
+          <tr><th scope="row">Démarrage de Niri</th><td>Testé</td><td>L'usage du GPU dépend de la réussite de l'installation Mali ; le rendu logiciel sert de repli.</td></tr>
+          <tr><th scope="row">Démarrage de KDE Plasma</th><td>Testé</td><td>Plasma et KWin essaient le chemin Mali et basculent en rendu logiciel si besoin.</td></tr>
+          <tr><th scope="row">Sessions Hyprland et KWin seul</th><td>Disponibles</td><td>Sélectionnables avec <code>tarkin.desktop</code> ; la couverture de test n'est pas celle de la configuration Plasma par défaut.</td></tr>
+          <tr><th scope="row">Accélération GPU dans les applications</th><td>Non entièrement vérifiée</td><td>Le chemin GPU du compositeur ne signifie pas que toutes les applications sont accélérées. <code>gpuapp</code> est activé par défaut et ajoute une entrée de menu <strong>Firefox (GPU)</strong> ; il n'est pas entièrement validé.</td></tr>
+          <tr><th scope="row">Autres modèles de Chromebook</th><td>Non testés</td><td>L'installateur vérifie la carte <code>google,tarkin</code>. Ne supposez pas la compatibilité avec d'autres appareils.</td></tr>
+        </tbody>
+      </table>
+      <aside>
+        <p><strong>Important :</strong> la clé USB est effacée pendant l'installation. L'eMMC interne n'est pas la cible. Vérifiez le chemin du périphérique affiché par la simulation avant de continuer.</p>
+      </aside>
+      <p>Le projet utilise le noyau ChromeOS, ses modules et firmwares correspondants, et les clés de signature du mode développeur. Il ne construit ni n'installe de noyau séparé.</p>
+    </section>
+
+    <section id="prerequis" aria-labelledby="prerequis-title">
+      <h2 id="prerequis-title">Prérequis</h2>
+      <ul>
+        <li>Un ASUS CM1406 en mode développeur ChromeOS.</li>
+        <li>Une connexion Internet pour télécharger le système de fichiers et les firmwares manquants.</li>
+        <li>Une clé USB ou un SSD USB d'au moins 8 Go. 16 Go ou plus sont recommandés.</li>
+        <li>Environ 7 Go libres dans <code>/var/tmp</code> sous ChromeOS : le téléchargement fait 3,4 Go et l'assemblage des morceaux demande autant. Les morceaux sont supprimés après l'assemblage.</li>
+      </ul>
+      <p>La configuration par défaut choisit KDE Plasma et le clavier français. L'installateur demande de créer le mot de passe de l'utilisateur <code>alarm</code>.</p>
+    </section>
+
+    <section id="systeme" aria-labelledby="systeme-title">
+      <h2 id="systeme-title">Système de fichiers</h2>
+      <p>L'installateur télécharge le système de fichiers KDE Plasma / <code>fr</code> déjà construit depuis la <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/tag/v2026.12.12">release v2026.12.12</a>. Il est coupé en deux morceaux, <code>.part-aa</code> et <code>.part-ab</code>, avec des fichiers de somme de contrôle. Un téléchargement interrompu reprend quand vous relancez l'installateur. Nix et une compilation ne sont pas nécessaires.</p>
+      <p>Pour le construire vous-même, utilisez un Linux AArch64 avec Nix et les flakes (Crostini convient), extrayez le <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/archive/refs/heads/main.zip">ZIP des sources</a> et lancez :</p>
+      <div class="command"><pre><code>bash scripts/build-nixos-rootfs.sh</code></pre></div>
+      <p>Cela écrit <code>nixos-cm1406-rootfs.tar.gz</code> et son <code>.sha256</code>. Copiez-les dans le dossier Téléchargements de ChromeOS ou dans <code>/var/tmp</code> ; l'installateur les utilise au lieu de télécharger. Pousser un tag <code>v*</code> construit et publie une release via GitHub Actions.</p>
+    </section>
+
+    <section id="installer" aria-labelledby="installer-title">
+      <h2 id="installer-title">Installer sur une clé USB</h2>
+      <p>Lancez l'installateur depuis le VT2 du mode développeur ChromeOS, pas depuis un NixOS déjà démarré. C'est un seul fichier, <code>install.sh</code>. Si aucun système de fichiers n'est trouvé dans Téléchargements ou <code>/var/tmp</code>, il en télécharge un depuis la release.</p>
+      <aside aria-label="Avertissement d'installation">
+        <p><strong>La clé USB choisie sera effacée.</strong> Utilisez le périphérique entier, par exemple <code>/dev/sda</code>, pas une partition comme <code>/dev/sda1</code>. Lancez d'abord la simulation et vérifiez la taille et le modèle.</p>
+        <p>L'installateur USB ne touche pas à l'eMMC interne. Il active le réglage du firmware nécessaire pour démarrer le noyau signé sur USB.</p>
+      </aside>
+      <ol class="steps">
+        <li>
+          <h3>Ouvrir le VT2 de ChromeOS</h3>
+          <p>Avec le mode développeur activé, appuyez sur <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Actualiser</kbd> pour ouvrir le VT2. Connectez-vous en tant que <code>chronos</code>.</p>
+        </li>
+        <li>
+          <h3>Récupérer l'installateur</h3>
+          <p>Téléchargez le script dans <code>/var/tmp</code> :</p>
+          <div class="command"><pre><code>cd /var/tmp
+curl -fLO https://raw.githubusercontent.com/codebutnotnerd/boot-nixos-on-cm1406/main/install.sh</code></pre></div>
+        </li>
+        <li>
+          <h3>Identifier la clé USB</h3>
+          <p>Branchez la clé et affichez la liste des périphériques :</p>
+          <div class="command"><pre><code>lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS</code></pre></div>
+          <p>Utilisez le chemin du disque entier affiché par <code>lsblk</code>. Ne devinez pas le nom du périphérique.</p>
+        </li>
+        <li>
+          <h3>Lancer une simulation</h3>
+          <p>Remplacez <code>/dev/sdX</code> par le chemin de votre clé :</p>
+          <div class="command"><pre><code>sudo bash install.sh --dry-run /dev/sdX</code></pre></div>
+          <p>La simulation affiche le noyau, le réglage de démarrage, la partition, le système de fichiers et les opérations GPU prévus. Elle n'écrit rien sur la clé.</p>
+        </li>
+        <li>
+          <h3>Installer</h3>
+          <p>Seulement après avoir vérifié la simulation, lancez :</p>
+          <div class="command"><pre><code>sudo bash install.sh /dev/sdX</code></pre></div>
+          <p>L'installateur demande de confirmer le chemin exact du périphérique, puis le mot de passe de <code>alarm</code>. Le système de fichiers est téléchargé si besoin et sa somme de contrôle est vérifiée avant l'écriture. Si un profil Wi-Fi ChromeOS existe, l'installateur peut le réutiliser ; sinon passez <code>--wifi-ssid "Nom du réseau"</code> pour configurer un réseau.</p>
+        </li>
+        <li>
+          <h3>Démarrer depuis la clé</h3>
+          <p>Éteignez, branchez la clé et démarrez le Chromebook. Sur l'écran <strong>OS verification is OFF</strong>, appuyez sur <kbd>Ctrl</kbd>+<kbd>U</kbd> ou choisissez <strong>Boot from external disk</strong>.</p>
+        </li>
+      </ol>
+      <p>Options utiles de l'installateur :</p>
+      <div class="command"><pre><code>sudo bash install.sh --help
+sudo bash install.sh --dry-run --rootfs /chemin/vers/nixos-cm1406-rootfs.tar.gz /dev/sdX
+sudo bash install.sh --rootfs-url https://example.com/rootfs.tar.gz /dev/sdX
+sudo bash install.sh --no-gpu /dev/sdX
+sudo bash install.sh --wifi-ssid "Nom du réseau" /dev/sdX</code></pre></div>
+      <p><code>--no-gpu</code> ne copie pas <code>libmali</code>. Utilisez <code>--mali-source FICHIER</code> pour fournir une bibliothèque à la main. Ne mettez pas de mot de passe Wi-Fi sur la ligne de commande : l'installateur le demande.</p>
+      <aside>
+        <p><strong>Note sur le mot de passe :</strong> le VT2 tape en QWERTY alors que le clavier installé par défaut est français. Avec ce réglage, l'installateur limite le mot de passe aux lettres <code>b c d e f g h i j k l n o p r s t u v x</code>. Choisissez au moins 8 caractères et évitez les mots de passe courants.</p>
+      </aside>
+    </section>
+
+    <section id="emmc" aria-labelledby="emmc-title">
+      <h2 id="emmc-title">Installer sur l'eMMC interne (expérimental)</h2>
+      <aside aria-label="Avertissement eMMC">
+        <p><strong>Cela efface ChromeOS et tout ce qui est stocké sur l'eMMC interne.</strong> Le seul retour possible passe par une clé de récupération ChromeOS : créez-en une d'abord avec l'utilitaire de récupération Chromebook. C'est expérimental, non testé sur d'autres machines, et à vos risques.</p>
+      </aside>
+      <p>Le script se lance depuis la clé USB NixOS déjà démarrée. Il copie ce système en cours d'exécution et son noyau signé sur l'eMMC. Démarrez la clé, ouvrez un terminal et lancez d'abord la simulation :</p>
+      <div class="command"><pre><code>sudo bash /etc/nixos-cm1406/install-emmc.sh --dry-run</code></pre></div>
+      <p>Elle affiche l'eMMC détectée, ses partitions actuelles et le plan, sans rien écrire. Si tout est correct, lancez :</p>
+      <div class="command"><pre><code>sudo bash /etc/nixos-cm1406/install-emmc.sh --erase-chromeos</code></pre></div>
+      <p>Vous devez taper le chemin du périphérique pour confirmer. L'ancienne table de partitions est d'abord sauvegardée dans <code>/var/lib/tarkin</code> (cela ne restaure pas les données de ChromeOS). Ensuite, débranchez la clé et démarrez le Chromebook en appuyant sur <kbd>Ctrl</kbd>+<kbd>D</kbd> sur l'écran de vérification. Démarrez l'eMMC sans la clé branchée : les deux disques portent le label <code>NIXOS</code>.</p>
+    </section>
+
+    <section id="bureau" aria-labelledby="bureau-title">
+      <h2 id="bureau-title">Sessions de bureau</h2>
+      <p>Le fichier <code>nixos/configuration.nix</code> par défaut définit <code>tarkin.desktop = "plasma"</code>. Les valeurs possibles :</p>
+      <table>
+        <thead><tr><th scope="col">Valeur</th><th scope="col">Session</th><th scope="col">Comportement</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>plasma</code></th><td>KDE Plasma 6</td><td>Par défaut. KWin essaie le chemin Mali et bascule en rendu logiciel.</td></tr>
+          <tr><th scope="row"><code>kwin</code></th><td>KWin + foot</td><td>Lance une session KWin Wayland avec un terminal foot.</td></tr>
+          <tr><th scope="row"><code>niri</code></th><td>Niri</td><td>Utilise le chemin Mali quand le pilote est prêt ; sinon rendu logiciel.</td></tr>
+          <tr><th scope="row"><code>hyprland</code></th><td>Hyprland</td><td>Utilise le chemin Mali quand le pilote est prêt ; sinon rendu logiciel.</td></tr>
+          <tr><th scope="row"><code>none</code></th><td>Terminal</td><td>Lance le terminal à l'écran avec Cage et foot.</td></tr>
+        </tbody>
+      </table>
+      <h3>Changer de bureau</h3>
+      <p>Modifiez la configuration installée :</p>
+      <div class="command"><pre><code>sudo nano /etc/nixos-cm1406/nixos/configuration.nix</code></pre></div>
+      <p>Changez la valeur de <code>tarkin.desktop</code>, puis testez la nouvelle génération avant de la rendre permanente :</p>
+      <div class="command"><pre><code>sudo nixos-rebuild test --flake /etc/nixos-cm1406#cm1406
+sudo nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406</code></pre></div>
+      <p>Le noyau ChromeOS n'a pas de consoles virtuelles. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> n'est pas disponible ; utilisez la session de terminal à l'écran pour la ligne de commande locale.</p>
+    </section>
+
+    <section id="gpu" aria-labelledby="gpu-title">
+      <h2 id="gpu-title">Graphismes Mali-G57</h2>
+      <p>L'installateur peut copier la bibliothèque ChromeOS <code>libmali</code> sur la clé. Au premier démarrage, <code>tarkin-mali-setup</code> prépare le pilote utilisateur et lance des tests. Le bureau n'utilise le GPU que si l'installation est déclarée prête ; le rendu logiciel sert de repli.</p>
+      <h3>Vérifier l'installation du GPU</h3>
+      <div class="command"><pre><code>sudo tarkin-gpu-check
+ls -la /var/lib/tarkin/gpu/</code></pre></div>
+      <p>L'état de l'installation et les résultats des tests sont dans <code>/var/lib/tarkin/gpu/</code>. Une bibliothèque absente ou incompatible peut empêcher le chemin Mali de démarrer.</p>
+      <h3>Forcer le rendu logiciel pour KDE</h3>
+      <p>Pour forcer le rendu logiciel du bureau lancé par la console :</p>
+      <div class="command"><pre><code>sudo install -d /etc/tarkin
+printf '%s\n' 'TARKIN_RENDER=software' | sudo tee /etc/tarkin/console.env</code></pre></div>
+      <p>Le support GPU concerne le compositeur. Il ne rend pas toutes les applications accélérées. <code>gpuapp PROGRAMME</code> lance un programme Wayland sur le GPU et est activé par défaut, avec une entrée de menu <strong>Firefox (GPU)</strong> qui utilise son propre profil. Les programmes X11 échouent ; Chromium, Electron et Qt Quick retombent sur le CPU ou plantent ; le décodage vidéo reste sur le CPU. Vérifiez avec <code>gpuapp --check</code>. D'autres entrées de menu viennent de <code>tarkin.gpu.gpuapp.launchers</code>, et <code>tarkin.gpu.gpuapp.enable = false;</code> le désactive.</p>
+      <p>Pour Plasma/KWin, le journal de session est <code>~/tarkin-kde.log</code>.</p>
+    </section>
+
+    <section id="depannage" aria-labelledby="depannage-title">
+      <h2 id="depannage-title">Dépannage</h2>
+      <h3>Le bureau n'apparaît pas</h3>
+      <p>Le service <code>tarkin-console</code> lance directement la session configurée. Avec la configuration par défaut, c'est KDE Plasma ; si le bureau ne démarre pas, le service bascule sur un terminal à l'écran. Connectez-vous en tant que <code>alarm</code>, vérifiez l'état du GPU et le bureau choisi dans <code>/etc/nixos-cm1406/nixos/configuration.nix</code>.</p>
+      <h3>Il n'y a pas d'interface Wi-Fi</h3>
+      <p>Le noyau ChromeOS fournit ses modules compressés (<code>.ko.gz</code>) mais ne sait pas les charger. Le journal affiche <code>Invalid ELF header magic</code> et <code>modprobe</code> échoue avec <code>Exec format error</code>. L'installateur décompresse les modules, et le service <code>tarkin-modules</code> le refait à chaque démarrage avant le réseau. Vérifiez-le :</p>
+      <div class="command"><pre><code>systemctl status tarkin-modules --no-pager
+iw dev
+ls -ld /lib /lib/modules</code></pre></div>
+      <p>Si le service n'existe pas, la clé vient d'un ancien système de fichiers. Mettez la configuration à jour, puis reconstruisez :</p>
+      <div class="command"><pre><code>sudo nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406</code></pre></div>
+      <h3>Le bureau est lent ou la machine se bloque</h3>
+      <p>Plasma lit beaucoup de fichiers à chaque démarrage : une clé USB lente ralentit tout. La pile courrier de KDE (Akonadi) et l'indexeur de fichiers (Baloo) sont désactivés par défaut. Le mode smooth (<code>tarkin-smooth</code>) force le GPU à au moins 526 MHz et consomme et chauffe davantage ; arrêtez-le pour tester s'il joue un rôle :</p>
+      <div class="command"><pre><code>sudo systemctl stop tarkin-smooth</code></pre></div>
+      <p>Pour le désactiver définitivement, mettez <code>tarkin.extras.smooth = false;</code> dans <code>configuration.nix</code>. Pour enregistrer les températures et la fréquence du GPU dans <code>/var/lib/tarkin/templog.log</code> toutes les 5 secondes (synchronisé sur la clé), mettez <code>tarkin.extras.templog.enable = true;</code>. Après un blocage et un redémarrage, lancez <code>sudo tarkin-doctor</code> et lisez la fin de ce journal. Un mauvais port USB ou une mauvaise clé peut aussi bloquer le système sans laisser de trace : essayez un autre port ou une autre clé.</p>
+<p>Si KWin cesse de répondre en tournant sur le GPU, un chien de garde le détecte au bout d'environ 30 secondes, relance la session en rendu logiciel et s'en souvient dans <code>~/.local/state/tarkin/kwin-gpu-hung</code>. Supprimez ce fichier pour réessayer le GPU. Les animations de fenêtres et le flou sont désactivés par défaut car ils sont lourds pour le chemin GPU.</p>
+      <h3>Le GPU Mali n'est pas prêt</h3>
+      <p>Lancez le vérificateur GPU et inspectez le service d'installation :</p>
+      <div class="command"><pre><code>sudo tarkin-gpu-check
+sudo journalctl -u tarkin-mali-setup -b --no-pager</code></pre></div>
+      <p>Si aucun pilote n'a été copié pendant l'installation, réinstallez avec <code>--mali-source FICHIER</code> ou utilisez <code>--no-gpu</code> pour rester en rendu logiciel.</p>
+      <h3>Le Wi-Fi n'est pas configuré</h3>
+      <p>Depuis le terminal à l'écran, configurez un réseau à la main :</p>
+      <div class="command"><pre><code>sudo tarkin-wifi "Nom du réseau"
+ip -br addr show wlan0</code></pre></div>
+      <p>L'assistant demande une phrase secrète WPA2, de 8 à 63 caractères.</p>
+      <h3>Le Chromebook démarre sur ChromeOS</h3>
+      <p>Vérifiez que le mode développeur est actif et essayez <kbd>Ctrl</kbd>+<kbd>U</kbd> sur l'écran de vérification. Pour activer une ligne de commande noyau de débogage depuis le VT2 de ChromeOS :</p>
+      <div class="command"><pre><code>sudo bash scripts/set-cmdline.sh /dev/sdX --debug</code></pre></div>
+      <p>Après le prochain démarrage raté, consultez <code>/sys/fs/pstore/console-ramoops-0</code> depuis ChromeOS.</p>
+      <h3>Le téléchargement ou la somme de contrôle échoue</h3>
+      <p>Relancez l'installateur : un téléchargement interrompu reprend. Si la somme de contrôle échoue encore, supprimez les fichiers <code>nixos-cm1406-*</code> de <code>/var/tmp</code> et recommencez pour les télécharger à nouveau.</p>
+    </section>
+
+    <section id="diagnostic" aria-labelledby="diagnostic-title">
+      <h2 id="diagnostic-title">Diagnostic</h2>
+      <p>Lancez les vérifications et écrivez un rapport dans votre dossier personnel (Wi-Fi, son, GPU, unités en échec, durée de démarrage, fin du démarrage précédent) :</p>
+      <div class="command"><pre><code>sudo tarkin-doctor</code></pre></div>
+      <p>L'ancien <code>sudo tarkin-diag</code> écrit un rapport matériel plus long. Pour connaître la version installée :</p>
+      <div class="command"><pre><code>tarkin-version</code></pre></div>
+      <p>Pour récupérer les derniers fichiers système depuis GitHub, les tester, et ne les garder qu'avec <code>--switch</code> (votre <code>configuration.nix</code> et <code>flake.lock</code> ne sont pas touchés, et une sauvegarde va dans <code>/var/tmp</code>) :</p>
+      <div class="command"><pre><code>sudo tarkin-sync
+sudo tarkin-sync --switch</code></pre></div>
+      <p>Pour un contrôle rapide du service console, des unités en échec et du GPU :</p>
+      <div class="command"><pre><code>systemctl --failed --no-pager
+sudo systemctl status tarkin-console --no-pager
+sudo tarkin-gpu-check
+sudo journalctl -u tarkin-console -b --no-pager</code></pre></div>
+      <p>Relisez la sortie avant de la partager. Retirez les informations personnelles et ne publiez pas d'identifiants Wi-Fi, de numéros de série, d'identifiants matériel, d'identifiants de partition ni de jetons d'accès.</p>
+    </section>
+
+    <section id="telechargement" aria-labelledby="telechargement-title">
+      <h2 id="telechargement-title">Téléchargement</h2>
+      <p><a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/tag/v2026.12.12">Release du système de fichiers</a> · <a href="https://raw.githubusercontent.com/codebutnotnerd/boot-nixos-on-cm1406/main/install.sh">install.sh</a> · <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/archive/refs/heads/main.zip">ZIP des sources (main)</a> · <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406">Dépôt GitHub</a> · <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/blob/main/LICENSE">Licence MIT</a></p>
+      <h3>Signaler un problème</h3>
+      <p>Ouvrez un <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/issues/new?template=bug_report.yml">ticket</a> avec la sortie de <code>tarkin-version --short</code>, le rapport de <code>sudo tarkin-doctor</code> et la marque de votre clé USB. Une clé ou un port lent ou peu fiable explique beaucoup de blocages et de démarrages lents : ce détail compte.</p>
+      <h3>Détails du projet</h3>
+      <ul>
+        <li>Cible de la configuration NixOS : <code>aarch64-linux</code>.</li>
+        <li>Entrée nixpkgs : <code>nixos-26.11</code>.</li>
+        <li>Bureau par défaut : KDE Plasma 6.</li>
+        <li>Source de démarrage : noyau ChromeOS, re-signé avec les clés du mode développeur.</li>
+      </ul>
+      <h3>Limites actuelles</h3>
+      <ul>
+        <li>Le noyau ChromeOS refuse la valeur configurée de <code>vm.mmap_rnd_bits</code> : ce réglage sysctl est donc omis.</li>
+        <li>Le noyau n'a pas de consoles virtuelles ; les raccourcis de changement de console ne fonctionnent pas dans NixOS.</li>
+        <li>La mise en veille est désactivée.</li>
+        <li>Le mode smooth, Vitrum Plus et l'assistant Widevine ne sont pas portés.</li>
+        <li><code>gpuapp</code> (activé par défaut), l'installation sur d'autres CM1406 et le comportement de chaque composant de Plasma n'ont pas été entièrement testés.</li>
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406">Dépôt</a>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/blob/main/LICENSE">Licence MIT</a>
+  </footer>
+</div>
+<script>
+document.querySelectorAll('.command').forEach((block, index) => {
+  const code = block.querySelector('code');
+  const button = document.createElement('button');
+  const status = document.createElement('span');
+  button.type = 'button';
+  button.textContent = 'Copier';
+  button.setAttribute('aria-label', 'Copier le bloc de commandes ' + (index + 1));
+  status.className = 'copy-status';
+  status.setAttribute('role', 'status');
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      status.textContent = 'Copié.';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      status.textContent = 'Copie impossible. Texte sélectionné : copiez-le à la main.';
+    }
+  });
+  block.append(button, status);
+});
+</script>
+</body>
+</html>

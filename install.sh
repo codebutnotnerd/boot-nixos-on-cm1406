@@ -2,6 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd /var/tmp || { echo "[-] Cannot enter /var/tmp." >&2; exit 1; }
 KERNEL_TYPE_GUID="fe3a2a5d-4f32-41a7-b725-accc3285a309"
 
 tarkin_usb_boot_flags() {
@@ -272,7 +273,7 @@ trap cleanup EXIT
 trap 'echo "[-] Error on line $LINENO: $BASH_COMMAND" >&2' ERR
 
 echo "=== NixOS for the ASUS Chromebook CM1406 (google,tarkin, MT8189) ==="
-(( DRY_RUN )) && echo "=== DRY RUN: nothing is written or changed ==="
+(( DRY_RUN )) && echo "=== DRY RUN: no disk changes; downloads and temporary files may be written under /var/tmp ==="
 
 if [[ "${FORCE_BOARD:-0}" != 1 ]]; then
   compat="$(tr '\0' ' ' 2>/dev/null < /proc/device-tree/compatible || true)"
@@ -306,9 +307,8 @@ fi
 safe_why="$(tarkin_is_safe_usb_disk "$DEV" 2>&1)" || die "Refusing $DEV: $safe_why"
 part1="$(tarkin_part "$DEV" 1)"; part2="$(tarkin_part "$DEV" 2)"
 
-RELEASE_TAG="v2026.12.12"
-RELEASE_NAME="nixos-cm1406-plasma-fr-rootfs.tar.gz"
-RELEASE_URL="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/download/$RELEASE_TAG"
+REL_URL="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/releases/download/v2026.12.12"
+REL_NAME="nixos-cm1406-plasma-fr-rootfs.tar.gz"
 if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   for dir in /var/tmp /home/chronos/user/MyFiles/Downloads /home/chronos/user/Downloads /home/chronos/u-*/MyFiles/Downloads /home/chronos/u-*/Downloads "$REPO_ROOT"; do
     for f in "$dir"/nixos-cm1406*rootfs*.tar.gz "$dir"/nixos-cm1406*rootfs*.zip "$dir"/*rootfs*.zip "$dir"/*rootfs*.tar.gz.part-aa; do
@@ -317,23 +317,29 @@ if [[ -z "$ROOTFS" && -z "$ROOTFS_URL" ]]; then
   done
 fi
 if [[ -z "$ROOTFS" ]]; then
+  mkdir -p /var/tmp
   if [[ -n "$ROOTFS_URL" ]]; then
-    ROOTFS="$WORK/nixos-cm1406-download"
-    echo "== Downloading $ROOTFS_URL"
+    ROOTFS="/var/tmp/$(basename "${ROOTFS_URL%%\?*}")"
+    echo "== Downloading $ROOTFS_URL to $ROOTFS"
     curl -fL --retry 3 -C - -o "$ROOTFS" "$ROOTFS_URL" || die "Download failed."
   else
-    echo "== No local rootfs, downloading $RELEASE_NAME from release $RELEASE_TAG to $WORK"
-    for f in "$RELEASE_NAME.part-aa" "$RELEASE_NAME.part-ab" "$RELEASE_NAME.sha256"; do
-      curl -fL --retry 3 -C - -o "$WORK/$f" "$RELEASE_URL/$f" || die "Download of $f failed. Check the network, or download the release files in a browser into ChromeOS Downloads."
+    echo "== No local rootfs, downloading it to /var/tmp"
+    free_kb="$(df -Pk /var/tmp | awk 'NR==2 {print $4}')"
+    (( free_kb >= 7340032 )) || die "Only $((free_kb / 1024)) MiB free in /var/tmp; the download and the joined file need about 7 GiB. Free some space or use --rootfs with a file on a USB drive."
+    for f in "$REL_NAME.part-aa" "$REL_NAME.part-ab" "$REL_NAME.parts.sha256" "$REL_NAME.sha256"; do
+      curl -fL --retry 3 -C - -o "/var/tmp/$f" "$REL_URL/$f" || die "Download failed: $f"
     done
-    ROOTFS="$WORK/$RELEASE_NAME.part-aa"
+    ( cd /var/tmp && sha256sum -c "$REL_NAME.parts.sha256" >/dev/null ) || die "Checksum mismatch on the downloaded pieces."
+    ROOTFS="/var/tmp/$REL_NAME.part-aa"
   fi
 fi
 if [[ "$ROOTFS" == *.part-aa ]]; then
   base="${ROOTFS%.part-aa}"; echo "== Joining the pieces"
-  cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces (need free space in $WORK for the joined file)."
-  [[ "$(dirname "$ROOTFS")" == "$WORK" ]] && rm -f "$base".part-*
-  [[ -f "$base.sha256" && "$(dirname "$base")" != "$WORK" ]] && cp "$base.sha256" "$WORK/"
+  cat "$base".part-* > "$WORK/$(basename "$base")" || die "Cannot join the pieces."
+  if [[ -f "$base.sha256" ]]; then
+    sha_target="$WORK/$(basename "$base").sha256"
+    [[ "$base.sha256" -ef "$sha_target" ]] || cp -- "$base.sha256" "$sha_target"
+  fi
   ROOTFS="$WORK/$(basename "$base")"
 fi
 if [[ "$(head -c 2 "$ROOTFS")" == "PK" ]]; then
@@ -543,7 +549,7 @@ if (( DRY_RUN )); then
   echo "   do  write the password hash of alarm and the Wi-Fi settings (${WIFI_SSID:-no Wi-Fi network})"
   echo "   do  copy libmali to /var/lib/tarkin/libmali-chromeos.so (${MALI_FOUND:-none found: CPU rendering})"
   echo "   do  write and verify the signed kernel on $part1"
-  echo "== Dry run finished; nothing was changed."
+  echo "== Dry run finished; no USB, partition, kernel or NixOS system changes were made."
   exit 0
 fi
 

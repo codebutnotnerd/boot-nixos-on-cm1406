@@ -1,0 +1,29 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          status=0
+          for f in install.sh scripts/*.sh nixos/extras/files/* nixos/files/touchpad-bind nixos/src/*.in; do
+            head -n 1 "$f" | grep -q 'bash\|/sh' || continue
+            bash -n "$f" || status=1
+          done
+          exit $status
+
+      - name: Python syntax
+        run: python3 -m py_compile nixos/src/patch-relr.py
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Evaluate the system
+        run: nix eval --raw .#nixosConfigurations.cm1406.config.system.build.toplevel.drvPath

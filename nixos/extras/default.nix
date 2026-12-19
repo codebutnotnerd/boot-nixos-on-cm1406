@@ -57,6 +57,16 @@ let
     (wrap { name = "tarkin-touchpad"; src = ./files/tarkin-touchpad; path = [ pkgs.libinput pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.coreutils ]; })
     (wrap { name = "tarkin-display"; src = ./files/tarkin-display; path = [ pkgs.systemd pkgs.coreutils ]; })
     (wrap { name = "tarkin-update"; src = ./files/tarkin-update; path = [ pkgs.coreutils pkgs.nix pkgs.git ]; })
+    (wrap {
+      name = "tarkin-doctor";
+      src = ./files/tarkin-doctor;
+      path = [
+        pkgs.coreutils pkgs.util-linux pkgs.systemd pkgs.procps pkgs.kmod pkgs.iproute2 pkgs.iw
+        pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.alsa-utils
+      ];
+    })
+    (wrap { name = "tarkin-version"; src = ./files/tarkin-version; path = [ pkgs.coreutils pkgs.gnused ]; })
+    (wrap { name = "tarkin-sync"; src = ./files/tarkin-sync; path = [ pkgs.coreutils pkgs.git pkgs.rsync ]; })
     (wrap { name = "tarkin-dpms"; src = ./files/tarkin-dpms; path = [ pkgs.kdePackages.libkscreen ]; })
     (wrap { name = "tarkin-lock"; src = ./files/tarkin-lock; path = [ pkgs.systemd ]; })
     (wrap {
@@ -69,6 +79,16 @@ let
       ];
     })
   ];
+
+  templogHelper = wrap {
+    name = "templog";
+    dir = "libexec/tarkin";
+    src = ./files/templog;
+    path = [ pkgs.coreutils pkgs.gawk ];
+  };
+
+  version = lib.removeSuffix "\n" (builtins.readFile ../../VERSION);
+  revision = if config.system.configurationRevision == null then "unknown" else config.system.configurationRevision;
 
   bootcheck = wrap {
     name = "bootcheck";
@@ -92,6 +112,11 @@ in
       type = lib.types.bool;
       default = true;
       description = "Smooth mode at every boot: Mali performance governor, GPU minimum 526 MHz and desktop on fast CPU cores (more power and heat).";
+    };
+    templog.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Write temperatures, GPU frequency, load and free memory every 5 s to /var/lib/tarkin/templog.log (synced to disk), to investigate freezes.";
     };
     publicDns = lib.mkOption {
       type = lib.types.bool;
@@ -147,6 +172,32 @@ in
         };
       };
     }
+
+    {
+      environment.etc."tarkin-release".text = ''
+        version=${version}
+        revision=${revision}
+        desktop=${config.tarkin.desktop}
+      '';
+      environment.etc."xdg/fastfetch/config.jsonc".text = builtins.toJSON {
+        modules = [
+          "title" "separator" "os" "host" "kernel" "uptime" "shell" "de" "wm" "cpu" "gpu" "memory" "disk" "battery"
+          { type = "command"; key = "Tarkin"; text = "tarkin-version --short"; }
+        ];
+      };
+    }
+
+    (lib.mkIf cfg.templog.enable {
+      systemd.services.tarkin-templog = {
+        description = "Tarkin temperature log";
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${templogHelper}/libexec/tarkin/templog";
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+    })
 
     (lib.mkIf cfg.publicDns {
       networking.nameservers = [ "1.1.1.1" "1.0.0.1" ];

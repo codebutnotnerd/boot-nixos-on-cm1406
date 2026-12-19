@@ -10,6 +10,7 @@
         ./nixos/cm1406.nix
         ./nixos/tarkin.nix
         ./nixos/configuration.nix
+        { system.configurationRevision = self.rev or self.dirtyRev or null; }
       ]
       ++ nixpkgs.lib.optional (builtins.pathExists ./nixos/variant.nix) ./nixos/variant.nix;
     };

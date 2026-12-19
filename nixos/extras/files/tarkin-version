@@ -1,0 +1,18 @@
+#!/bin/bash
+set -u
+file=/etc/tarkin-release
+[[ -r "$file" ]] || { echo "unknown"; exit 1; }
+version="$(sed -n 's/^version=//p' "$file")"
+revision="$(sed -n 's/^revision=//p' "$file")"
+desktop="$(sed -n 's/^desktop=//p' "$file")"
+case "${1:-}" in
+  --short) echo "v$version (${revision:0:7})" ;;
+  "")
+    echo "Version:  $version"
+    echo "Revision: $revision"
+    echo "Desktop:  $desktop"
+    echo "NixOS:    $(nixos-version 2>/dev/null)"
+    echo "Kernel:   $(uname -r)"
+    ;;
+  *) echo "Usage: tarkin-version [--short]" >&2; exit 2 ;;
+esac

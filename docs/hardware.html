@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Hardware reports for NixOS on the ASUS Chromebook CM1406: what works, with which USB drive.">
+  <meta name="theme-color" content="#171b20">
+  <title>Tested hardware - NixOS on the ASUS Chromebook CM1406</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="page">
+  <header>
+    <h1>Tested hardware</h1>
+    <p>What has been reported to work on the CM1406, and with which USB drive. Only what people have actually reported is listed.</p>
+    <nav aria-label="Navigation">
+      <a href="index.html">Home</a>
+      <a href="#components">Components</a>
+      <a href="#drives">USB drives</a>
+      <a href="#report">Add a report</a>
+      <a href="fr/hardware.html" hreflang="fr" lang="fr">Français</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <section id="components" aria-labelledby="components-title">
+      <h2 id="components-title">Components</h2>
+      <table>
+        <caption>Results for the CM1406 on the default Plasma configuration.</caption>
+        <thead><tr><th scope="col">Component</th><th scope="col">Result</th><th scope="col">Notes</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Wi-Fi (MediaTek MT7925)</th><td>Works</td><td>Needs the kernel modules unpacked at boot (<code>tarkin-modules</code>). Reconnects between access points were seen in the logs.</td></tr>
+          <tr><th scope="row">Bluetooth</th><td>Works</td><td>Reported by a user.</td></tr>
+          <tr><th scope="row">Microphone</th><td>Works</td><td>Reported by a user.</td></tr>
+          <tr><th scope="row">Speakers and headphones (<code>mt8189_rt5650</code>)</th><td>Not confirmed</td><td>The sound card was missing before the module fix. Not reported again since.</td></tr>
+          <tr><th scope="row">Webcam</th><td>Not tested</td><td><code>tarkin-doctor</code> lists the video devices.</td></tr>
+          <tr><th scope="row">External display (USB-C, HDMI)</th><td>Not tested</td><td>An <code>edp-tx: Failed to do AUX transfer: -110</code> kernel error was seen on the internal display.</td></tr>
+          <tr><th scope="row">Suspend</th><td>Disabled</td><td>Turned off on purpose.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="drives" aria-labelledby="drives-title">
+      <h2 id="drives-title">USB drives</h2>
+      <p>The system runs from the drive, so its speed and reliability decide how fast the desktop starts and whether the machine freezes. No drive has been confirmed good or bad yet.</p>
+      <table>
+        <caption>Drive reports. The read speed is the number printed by <code>sudo tarkin-doctor</code>.</caption>
+        <thead><tr><th scope="col">Drive</th><th scope="col">Port</th><th scope="col">Read speed</th><th scope="col">Result</th></tr></thead>
+        <tbody>
+          <tr><td colspan="4">No report yet.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="report" aria-labelledby="report-title">
+      <h2 id="report-title">Add a report</h2>
+      <p>Open a <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/issues/new?template=hardware_report.yml">hardware report</a> with the brand and model of your drive, the port you use, and the output of <code>sudo tarkin-doctor</code>. Remove anything personal first.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406">Repository</a>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/blob/main/LICENSE">MIT license</a>
+  </footer>
+</div>
+</body>
+</html>

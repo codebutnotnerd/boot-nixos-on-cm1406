@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Rapports matériel pour NixOS sur l'ASUS Chromebook CM1406 : ce qui marche, avec quelle clé USB.">
+  <meta name="theme-color" content="#171b20">
+  <title>Matériel testé - NixOS sur l'ASUS Chromebook CM1406</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Aller au contenu</a>
+<div class="page">
+  <header>
+    <h1>Matériel testé</h1>
+    <p>Ce qui a été signalé comme fonctionnel sur le CM1406, et avec quelle clé USB. Seuls les retours réels des utilisateurs sont listés.</p>
+    <nav aria-label="Navigation">
+      <a href="index.html">Accueil</a>
+      <a href="#composants">Composants</a>
+      <a href="#cles">Clés USB</a>
+      <a href="#rapport">Ajouter un rapport</a>
+      <a href="../hardware.html" hreflang="en" lang="en">English</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <section id="composants" aria-labelledby="composants-title">
+      <h2 id="composants-title">Composants</h2>
+      <table>
+        <caption>Résultats pour le CM1406 avec la configuration Plasma par défaut.</caption>
+        <thead><tr><th scope="col">Composant</th><th scope="col">Résultat</th><th scope="col">Remarques</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Wi-Fi (MediaTek MT7925)</th><td>Fonctionne</td><td>Nécessite la décompression des modules du noyau au démarrage (<code>tarkin-modules</code>). Des reconnexions entre bornes ont été vues dans les journaux.</td></tr>
+          <tr><th scope="row">Bluetooth</th><td>Fonctionne</td><td>Signalé par un utilisateur.</td></tr>
+          <tr><th scope="row">Microphone</th><td>Fonctionne</td><td>Signalé par un utilisateur.</td></tr>
+          <tr><th scope="row">Haut-parleurs et casque (<code>mt8189_rt5650</code>)</th><td>Non confirmé</td><td>La carte son était absente avant le correctif des modules. Pas de nouveau retour depuis.</td></tr>
+          <tr><th scope="row">Webcam</th><td>Non testée</td><td><code>tarkin-doctor</code> liste les périphériques vidéo.</td></tr>
+          <tr><th scope="row">Écran externe (USB-C, HDMI)</th><td>Non testé</td><td>Une erreur noyau <code>edp-tx: Failed to do AUX transfer: -110</code> a été vue sur l'écran interne.</td></tr>
+          <tr><th scope="row">Mise en veille</th><td>Désactivée</td><td>Coupée volontairement.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="cles" aria-labelledby="cles-title">
+      <h2 id="cles-title">Clés USB</h2>
+      <p>Le système tourne depuis la clé : sa vitesse et sa fiabilité décident de la rapidité du bureau et des blocages éventuels. Aucune clé n'est encore confirmée bonne ou mauvaise.</p>
+      <table>
+        <caption>Rapports sur les clés. La vitesse de lecture est le nombre affiché par <code>sudo tarkin-doctor</code>.</caption>
+        <thead><tr><th scope="col">Clé</th><th scope="col">Port</th><th scope="col">Vitesse de lecture</th><th scope="col">Résultat</th></tr></thead>
+        <tbody>
+          <tr><td colspan="4">Aucun rapport pour l'instant.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="rapport" aria-labelledby="rapport-title">
+      <h2 id="rapport-title">Ajouter un rapport</h2>
+      <p>Ouvre un <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/issues/new?template=hardware_report.yml">rapport matériel</a> avec la marque et le modèle de ta clé, le port utilisé et la sortie de <code>sudo tarkin-doctor</code>. Retire d'abord tout ce qui est personnel.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406">Dépôt</a>
+    <a href="https://github.com/codebutnotnerd/boot-nixos-on-cm1406/blob/main/LICENSE">Licence MIT</a>
+  </footer>
+</div>
+</body>
+</html>

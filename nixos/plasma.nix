@@ -40,7 +40,7 @@ let
         unset LD_PRELOAD LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_LOADER_DRIVER_OVERRIDE KWIN_COMPOSE QT_QUICK_BACKEND
         export LD_LIBRARY_PATH="${mali.niriEgl}/lib:${maliLib}:${maliDeps}"
         export QUIGON_EGL_SHIM_EXE=kwin_wayland QUIGON_DRM_PRIMARY="$card" QUIGON_DRM_RENDER="$render"
-        export KWIN_DRM_DEVICES="$card"
+        export KWIN_DRM_DEVICES="$card" KWIN_DRM_USE_MODIFIERS=0
         if [ ! -e "${maliLib}/libgbm.so.1" ]; then export GBM_ALWAYS_SOFTWARE=1; fi
         exec "${realKwin}" "$@" 2>> "$log"
       )
@@ -66,6 +66,7 @@ let
   '';
 
   launcherSource = pkgs.writeText "kwin-launcher.c" ''
+    #include <unistd.h>
 
     int main(int argc, char **argv)
     {
@@ -86,6 +87,11 @@ let
     log="$HOME/tarkin-kde.log"
     [ -f "$log" ] && mv -f "$log" "$log.old"
     exec 2>> "$log"
+    state="$HOME/.local/state/tarkin"
+    if [ "$mode" = gpu ] && [ -e "$state/kwin-gpu-hung" ]; then
+      echo "tarkin-kde: software rendering, because KWin hung on the GPU before (delete $state/kwin-gpu-hung to try the GPU again)" >&2
+      mode=software
+    fi
     echo "$mode" > "$rt/tarkin-kde-render"
     rm -f "$rt/tarkin-kde.failed"
     set +u
@@ -93,6 +99,36 @@ let
     set -u
     export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_FULL_SESSION=true
     export QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+    if [ "$mode" = gpu ]; then
+      [ -r "$rt/tarkin-kwin-watchdog.pid" ] && kill "$(cat "$rt/tarkin-kwin-watchdog.pid")" 2>/dev/null
+      (
+        export PATH=${lib.makeBinPath [ pkgs.systemd pkgs.procps pkgs.coreutils pkgs.gnugrep ]}:$PATH
+        sleep 90
+        fails=0
+        gone=0
+        while :; do
+          if ! pgrep -u "$(id -u)" -f kwin_wayland >/dev/null 2>&1; then
+            gone=$((gone + 1))
+            [ "$gone" -ge 3 ] && exit 0
+            sleep 5
+            continue
+          fi
+          gone=0
+          out="$(busctl --user --timeout=5 call org.kde.KWin /KWin org.freedesktop.DBus.Peer Ping 2>&1)" && fails=0 || {
+            if echo "$out" | grep -qiE 'timeout|timed out'; then fails=$((fails + 1)); else fails=0; fi
+          }
+          if [ "$fails" -ge 4 ]; then
+            mkdir -p "$state"
+            date > "$state/kwin-gpu-hung"
+            echo "tarkin-kde: KWin did not answer for about 30 s; restarting the session on software rendering" >&2
+            pkill -KILL -u "$(id -u)" -f kwin_wayland
+            exit 0
+          fi
+          sleep 3
+        done
+      ) &
+      echo $! > "$rt/tarkin-kwin-watchdog.pid"
+    fi
     ${if isPlasma
       then "exec ${kdeP.plasma-workspace}/bin/startplasma-wayland"
       else "exec ${kwinShadow}/bin/kwin_wayland --exit-with-session ${pkgs.foot}/bin/foot"}
@@ -132,6 +168,12 @@ in
 
       environment.etc."systemd/user/akonadi_control.service".source = "/dev/null";
 
+      environment.etc."xdg/ksplashrc".text = ''
+        [KSplash]
+        Engine=none
+        Theme=None
+      '';
+
       environment.etc."xdg/baloofilerc".text = ''
         [Basic Settings]
         Indexing-Enabled=false
@@ -143,6 +185,24 @@ in
 
         [KDE]
         LookAndFeelPackage=org.kde.breezedark.desktop
+        AnimationDurationFactor=0
+      '';
+
+      environment.etc."xdg/kwinrc".text = ''
+        [Plugins]
+        blurEnabled=false
+        contrastEnabled=false
+        fadeEnabled=false
+        fadingpopupsEnabled=false
+        scaleEnabled=false
+        squashEnabled=false
+        slidingpopupsEnabled=false
+        loginEnabled=false
+        logoutEnabled=false
+        maximizeEnabled=false
+
+        [Compositing]
+        AllowTearing=false
       '';
       programs.bash.interactiveShellInit = ''
         if [ -n "''${KONSOLE_VERSION:-}" ]; then ${pkgs.fastfetch}/bin/fastfetch; fi

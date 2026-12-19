@@ -1,0 +1,94 @@
+#!/bin/bash
+set -u
+[[ $EUID -eq 0 ]] || { echo "Run it with sudo: sudo tarkin-doctor" >&2; exit 1; }
+user="${SUDO_USER:-alarm}"
+home="$(getent passwd "$user" | cut -d: -f6)"
+home="${home:-/home/alarm}"
+out="${1:-$home/tarkin-doctor-$(date +%Y%m%d-%H%M%S).txt}"
+fail=0
+disk_speed_ok() {
+  local dev speed
+  dev="$(findmnt -no SOURCE / 2>/dev/null)"
+  [[ -b "$dev" ]] || return 0
+  speed="$(dd if="$dev" of=/dev/null bs=1M count=256 iflag=direct 2>&1 | tail -n 1 | awk '{ v=$(NF-1); if ($NF=="GB/s") v*=1000; print int(v) }')"
+  echo "root drive read speed: ${speed:-unknown} MB/s" >&2
+  [[ -n "$speed" && "$speed" -ge 40 ]]
+}
+bluetooth_up() { [[ -d /sys/class/bluetooth/hci0 ]]; }
+microphone_up() { arecord -l 2>/dev/null | grep -q '^card'; }
+check() {
+  local label="$1"; shift
+  if "$@" >/dev/null 2>&1; then printf '  ok    %s\n' "$label"; else printf '  FAIL  %s\n' "$label"; fail=$((fail + 1)); fi
+}
+mem_ok() { [[ "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)" -gt 500 ]]; }
+temp_ok() {
+  local t max=0
+  for t in /sys/class/thermal/thermal_zone*/temp; do
+    [[ -r "$t" ]] || continue
+    (( $(cat "$t") > max )) && max="$(cat "$t")"
+  done
+  (( max < 85000 ))
+}
+no_failed() { [[ -z "$(systemctl --failed --no-legend 2>/dev/null)" ]]; }
+gpu_ready() { [[ -e /var/lib/tarkin/gpu/ready && ! -s /var/lib/tarkin/gpu/failed ]]; }
+wifi_up() { iw dev wlan0 link 2>/dev/null | grep -q Connected; }
+sound_card() { grep -q mt8189 /proc/asound/cards; }
+section() { printf '\n==== %s ====\n' "$1"; }
+run() { printf '$ %s\n' "$1"; bash -c "$1" 2>&1 | head -n "${LINES_MAX:-80}"; }
+echo "tarkin-doctor: quick checks"
+check "tarkin-modules unpacked the kernel modules" systemctl is-active --quiet tarkin-modules
+check "Wi-Fi interface wlan0 exists" test -e /sys/class/net/wlan0
+check "Wi-Fi is connected" wifi_up
+check "sound card mt8189_rt5650 is present" sound_card
+check "Mali GPU is ready" gpu_ready
+check "no failed system units" no_failed
+check "more than 500 MB of memory available" mem_ok
+check "temperature below 85 C" temp_ok
+check "root drive reads at 40 MB/s or more" disk_speed_ok
+check "Bluetooth controller present" bluetooth_up
+check "microphone present" microphone_up
+printf '  info  KWin GPU hang flag: %s\n' "$( [ -e "$home/.local/state/tarkin/kwin-gpu-hung" ] && cat "$home/.local/state/tarkin/kwin-gpu-hung" || echo none )"
+printf '  info  webcam devices: %s\n' "$(ls /dev/video* 2>/dev/null | tr '\n' ' ')"
+{
+  section "version"
+  run 'tarkin-version'
+  run 'uname -a'
+  section "checks"
+  echo "failed checks: $fail"
+  section "boot time"
+  run 'systemd-analyze'
+  run 'systemd-analyze critical-chain'
+  run 'systemd-analyze blame | head -15'
+  section "failed units"
+  run 'systemctl --failed --no-pager'
+  section "memory and temperature"
+  run 'free -h'
+  run 'for t in /sys/class/thermal/thermal_zone*; do echo "$(cat $t/type) $(cat $t/temp)"; done'
+  section "Wi-Fi"
+  run 'iw dev'
+  run 'systemctl status tarkin-modules --no-pager'
+  run 'systemctl status wpa_supplicant-tarkin --no-pager'
+  section "sound"
+  run 'cat /proc/asound/cards'
+  section "GPU"
+  run 'tarkin-gpu-check'
+  run 'systemctl status tarkin-smooth --no-pager'
+  section "kernel messages (errors)"
+  LINES_MAX=60 run 'journalctl -k -b -p err --no-pager | tail -60'
+  section "warnings of this boot"
+  LINES_MAX=60 run 'journalctl -b -p warning --no-pager | tail -60'
+  section "previous boot (end of the log, to look for a freeze)"
+  LINES_MAX=60 run 'journalctl -b -1 --no-pager | tail -60'
+  LINES_MAX=40 run 'journalctl -k -b -1 --no-pager | grep -iE "xhci|usb|reset|sda|ext4|I/O error|hung|oom|mali|edp"'
+  section "pstore"
+  run 'ls -la /sys/fs/pstore'
+  section "temperature log"
+  run 'tail -n 30 /var/lib/tarkin/templog.log'
+  section "tarkin-diag"
+  LINES_MAX=400 run 'tarkin-diag /dev/stdout'
+} > "$out" 2>&1
+chown "$user" "$out" 2>/dev/null || true
+echo
+echo "failed checks: $fail"
+echo "Report written to: $out"
+echo "Review it before sharing: remove anything personal (Wi-Fi names, serial numbers)."

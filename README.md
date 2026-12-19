@@ -56,6 +56,24 @@ After boot, change settings in `/etc/nixos-cm1406/nixos/configuration.nix` and a
 sudo nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406
 ```
 
+## Install to the internal eMMC (experimental)
+
+Erases ChromeOS and everything on the internal eMMC. Make a ChromeOS recovery USB first; it is the only way back. Run it from the NixOS USB stick you booted:
+
+```
+sudo bash /etc/nixos-cm1406/install-emmc.sh --dry-run
+sudo bash /etc/nixos-cm1406/install-emmc.sh --erase-chromeos
+```
+
+It copies the running system and its signed kernel to the eMMC and asks you to type the device path. Boot the eMMC with the stick unplugged, because both carry the label `NIXOS`.
+
+## Commands on the installed system
+
+- `sudo tarkin-doctor`: quick checks and a report file in your home folder.
+- `tarkin-version`: installed version and commit.
+- `sudo tarkin-sync [--switch]`: fetch the latest system files from GitHub and test them.
+- `sudo tarkin-update`: update nixpkgs (flake.lock).
+
 ## Layout
 
 | Path | Contents |
@@ -74,6 +92,6 @@ sudo nixos-rebuild switch --flake /etc/nixos-cm1406#cm1406
 - Suspend is disabled.
 - No firewall (netfilter support of the ChromeOS kernel is untested).
 - Only the CM1406 has been tested.
-- Internal storage (eMMC) install is not supported.
+- Internal storage (eMMC) install is experimental: `install-emmc.sh` erases ChromeOS (see above).
 
 MIT license, see `LICENSE`.

@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work on your Chromebook
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Output of tarkin-version --short
+    validations:
+      required: true
+  - type: input
+    id: drive
+    attributes:
+      label: USB drive (brand, model, USB 2 or 3) and the port you use
+    validations:
+      required: true
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: Desktop
+      options: [plasma, kwin, niri, hyprland, none]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and when
+      description: For a freeze, say if the mouse still moves, if the screen is black or frozen, and how long after boot it happens.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from sudo tarkin-doctor
+      description: Remove anything personal (Wi-Fi names, serial numbers) before pasting.
+      render: text

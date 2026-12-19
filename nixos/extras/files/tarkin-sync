@@ -1,0 +1,37 @@
+#!/bin/bash
+set -u
+FLAKE_DIR=/etc/nixos-cm1406
+REPO=https://github.com/codebutnotnerd/boot-nixos-on-cm1406
+REF=main
+SWITCH=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --switch) SWITCH=1; shift ;;
+    --ref) REF="${2:?--ref needs a branch or tag}"; shift 2 ;;
+    *) echo "Usage: sudo tarkin-sync [--ref BRANCH_OR_TAG] [--switch]" >&2; exit 2 ;;
+  esac
+done
+[[ $EUID -eq 0 ]] || { echo "Run: sudo tarkin-sync" >&2; exit 1; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+echo "== Downloading $REPO ($REF)"
+git clone --quiet --depth 1 --branch "$REF" "$REPO" "$tmp/src" || { echo "Download failed (Wi-Fi? wrong ref?). Nothing changed." >&2; exit 1; }
+backup="/var/tmp/nixos-cm1406.bak.$(date +%Y%m%d-%H%M%S)"
+cp -a "$FLAKE_DIR" "$backup"
+echo "== Backup of the current files: $backup"
+ls -dt /var/tmp/nixos-cm1406.bak.* 2>/dev/null | tail -n +4 | xargs -r rm -rf
+echo "== Copying the system files (configuration.nix, variant.nix and flake.lock are kept)"
+rsync -a --exclude configuration.nix --exclude variant.nix "$tmp/src/nixos/" "$FLAKE_DIR/nixos/"
+cp -f "$tmp/src/flake.nix" "$FLAKE_DIR/flake.nix"
+[[ -f "$tmp/src/VERSION" ]] && cp -f "$tmp/src/VERSION" "$FLAKE_DIR/VERSION"
+echo "== Building and testing (the screen may restart)"
+if ! nixos-rebuild test --flake "$FLAKE_DIR#cm1406"; then
+  echo "The new files do not build. Restoring the backup." >&2
+  rsync -a --delete "$backup/" "$FLAKE_DIR/"
+  exit 1
+fi
+if [[ "$SWITCH" == 1 ]]; then
+  nixos-rebuild switch --flake "$FLAKE_DIR#cm1406" && echo "Done. Version: $(tarkin-version --short)"
+else
+  echo "Tested, not made permanent. To keep it: sudo nixos-rebuild switch --flake $FLAKE_DIR#cm1406"
+fi

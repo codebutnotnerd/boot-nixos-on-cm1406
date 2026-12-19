@@ -1,0 +1,23 @@
+#!/bin/bash
+set -u
+dir=/var/lib/tarkin
+log="$dir/templog.log"
+mkdir -p "$dir"
+while :; do
+  temps=""
+  for z in /sys/class/thermal/thermal_zone*/temp; do
+    [[ -r "$z" ]] && temps="$temps $(cat "$z" 2>/dev/null)"
+  done
+  gpu=""
+  for f in /sys/class/devfreq/*/cur_freq; do
+    [[ -r "$f" ]] && gpu="$gpu $(basename "$(dirname "$f")")=$(cat "$f" 2>/dev/null)"
+  done
+  load="$(cut -d' ' -f1-3 /proc/loadavg)"
+  avail="$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)"
+  echo "$(date +%T) temps:$temps gpu:$gpu load:$load availMB:$avail" >> "$log"
+  sync "$log"
+  if [[ "$(stat -c %s "$log")" -gt 1048576 ]]; then
+    tail -n 5000 "$log" > "$log.tmp" && mv "$log.tmp" "$log"
+  fi
+  sleep 5
+done

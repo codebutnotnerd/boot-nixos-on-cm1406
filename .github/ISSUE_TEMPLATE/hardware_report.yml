@@ -1,0 +1,31 @@
+name: Hardware report
+description: Tell what works on your CM1406 and with which USB drive
+body:
+  - type: input
+    id: drive
+    attributes:
+      label: USB drive (brand, model, USB 2 or 3)
+    validations:
+      required: true
+  - type: input
+    id: port
+    attributes:
+      label: Port used on the Chromebook
+    validations:
+      required: true
+  - type: input
+    id: speed
+    attributes:
+      label: Read speed printed by tarkin-doctor (MB/s)
+  - type: textarea
+    id: works
+    attributes:
+      label: What works and what does not (Wi-Fi, Bluetooth, sound, microphone, webcam, external display)
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from sudo tarkin-doctor
+      description: Remove anything personal before pasting.
+      render: text

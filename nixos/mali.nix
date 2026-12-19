@@ -85,6 +85,11 @@ let
     ln -s ${mali.wsiLayer}/layer $out/layer
   '';
   gpuapp = fromTemplate "gpuapp" ./src/gpuapp.in { VK = vkRoot; DEPS = maliDeps; };
+  firefoxGpu = pkgs.writeShellScript "gpuapp-firefox" ''
+    mkdir -p "$HOME/.mozilla/gpuapp"
+    export MOZ_NO_REMOTE=1
+    exec ${gpuapp}/bin/gpuapp firefox --no-remote --profile "$HOME/.mozilla/gpuapp" "$@"
+  '';
 in
 {
   options.tarkin.gpu = {
@@ -112,12 +117,33 @@ in
     };
     gpuapp.enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         `gpuapp PROGRAM`: run one Wayland program on the GPU (Mesa Zink on libmali's Vulkan driver, through
         ARM's vulkan-wsi-layer, fetched from gitlab.freedesktop.org at build time). Needs
         /dev/dma_heap/system in the kernel.
       '';
+    };
+
+    gpuapp.firefoxLauncher = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        With gpuapp.enable: add a "Firefox (GPU)" menu entry. It uses its own profile
+        (~/.mozilla/gpuapp), so it runs next to the normal Firefox without joining it.
+      '';
+    };
+    gpuapp.launchers = lib.mkOption {
+      default = [ ];
+      example = lib.literalExpression ''[ { name = "mpv (GPU)"; command = "mpv --gpu-context=wayland"; icon = "mpv"; } ]'';
+      description = "With gpuapp.enable: extra menu entries, each one runs `gpuapp COMMAND`.";
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption { type = lib.types.str; };
+          command = lib.mkOption { type = lib.types.str; };
+          icon = lib.mkOption { type = lib.types.str; default = "applications-graphics"; };
+        };
+      });
     };
 
     readyFile = lib.mkOption { type = lib.types.str; internal = true; readOnly = true; default = "${stateDir}/ready"; };
@@ -150,6 +176,22 @@ in
     };
 
     environment.systemPackages = [ maliSetup gpuCheck ]
+      ++ lib.optionals gpu.gpuapp.enable (
+        lib.optional gpu.gpuapp.firefoxLauncher (pkgs.makeDesktopItem {
+          name = "gpuapp-firefox";
+          desktopName = "Firefox (GPU)";
+          exec = "${firefoxGpu} %U";
+          icon = "firefox";
+          categories = [ "Network" "WebBrowser" ];
+        })
+        ++ map (l: pkgs.makeDesktopItem {
+          name = "gpuapp-" + lib.toLower (lib.replaceStrings [ " " "(" ")" ] [ "-" "" "" ] l.name);
+          desktopName = l.name;
+          exec = "${gpuapp}/bin/gpuapp ${l.command}";
+          icon = l.icon;
+          categories = [ "Utility" ];
+        }) gpu.gpuapp.launchers
+      )
       ++ lib.optional cfg.gpu.gpuapp.enable gpuapp
       ++ lib.optionals cfg.gpu.gpuapp.enable [ pkgs.mesa-demos pkgs.vulkan-tools ]
       ++ lib.optional (cfg.desktop == "hyprland") hyprlandMali;
